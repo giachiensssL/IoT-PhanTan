@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - IoT SMART ENVIRONMENT</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+@{
+    var controller = Context.Request.RouteValues["controller"]?.ToString();
+}
+<body>
+    <aside class="iot-sidebar" id="sidebar">
+        <div class="brand"><i class="bi bi-cpu"></i><span>IoT Monitor</span></div>
+        <nav>
+            <a class="nav-link" href="/Dashboard/Index"><i class="bi bi-grid"></i><span>Tổng quan</span></a>
+            <a class="nav-link" href="/Dashboard/Devices"><i class="bi bi-router"></i><span>Quản lý thiết bị</span></a>
+            <a class="nav-link" href="/Dashboard/Monitor"><i class="bi bi-speedometer2"></i><span>Giám sát cảm biến</span></a>
+            <a class="nav-link" href="/Dashboard/History"><i class="bi bi-clock-history"></i><span>Lịch sử dữ liệu</span></a>
+            <a class="nav-link" href="/Dashboard/Alerts"><i class="bi bi-bell"></i><span>Cảnh báo</span><b id="sidebarAlertCount">0</b></a>
+            <a class="nav-link" href="/Dashboard/Settings"><i class="bi bi-gear"></i><span>Cấu hình hệ thống</span></a>
+        </nav>
+        <form asp-controller="Account" asp-action="Logout" method="post" class="logout-form">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="nav-link logout"><i class="bi bi-box-arrow-right"></i><span>Đăng xuất</span></button>
+        </form>
+    </aside>
+    <main class="iot-main">
+        <header class="iot-header">
+            <button class="icon-btn" id="sidebarToggle"><i class="bi bi-list"></i></button>
+            <div class="header-title">@ViewData["Title"]</div>
+            <div class="header-actions">
+                <span class="connection-state"><i></i> Hệ thống hoạt động</span>
+                <button class="icon-btn position-relative" title="Cảnh báo"><i class="bi bi-bell"></i><b id="headerAlertCount" class="alert-dot">0</b></button>
+                <div class="user-menu"><span class="avatar">@(User.Identity?.Name?.Substring(0,1).ToUpper() ?? "A")</span><div><strong>@(User.FindFirst("DisplayName")?.Value ?? User.Identity?.Name)</strong><small>@(User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "Viewer")</small></div></div>
+            </div>
+        </header>
+        <div class="content-wrap">
+            <nav class="breadcrumb-wrap"><a href="/Dashboard/Index">Tổng quan</a><i class="bi bi-chevron-right"></i><span>@ViewData["Title"]</span></nav>
+            @RenderBody()
+        </div>
+    </main>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@@microsoft/signalr@8.0.7/dist/browser/signalr.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

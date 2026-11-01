@@ -1,0 +1,230 @@
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+
+document.getElementById("sidebarToggle")?.addEventListener("click", () => {
+  document.getElementById("sidebar").classList.toggle("open");
+});
+
+document.querySelectorAll(".iot-sidebar a.nav-link").forEach(a => {
+  if (location.pathname.toLowerCase() === new URL(a.href).pathname.toLowerCase()) a.classList.add("active");
+});
+
+let signalRConnection = null;
+async function startRealtime() {
+  if (!window.signalR) return;
+  signalRConnection = new signalR.HubConnectionBuilder().withUrl("/sensorHub").withAutomaticReconnect().build();
+  signalRConnection.on("ReceiveSensorData", payload => {
+    updateDashboardCharts(payload);
+  });
+  signalRConnection.on("ReceiveAlert", payload => showToast("Cảnh báo mới", payload.message));
+  signalRConnection.on("DeviceStatusChanged", payload => {
+    if (payload.status === "Offline") showToast("Thiết bị Offline", payload.deviceId);
+  });
+  try { await signalRConnection.start(); } catch (e) { console.warn("SignalR unavailable", e); }
+}
+
+function showToast(title, message) {
+  let box = $("#toastBox");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "toastBox";
+    box.className = "toast-box";
+    document.body.appendChild(box);
+  }
+  const alert = document.createElement("div");
+  alert.className = "toast show align-items-center text-bg-danger border-0 mb-2";
+  alert.innerHTML = `<div class="d-flex"><div class="toast-body"><strong>${title}</strong><div>${message}</div></div><button type="button" class="btn-close btn-close-white me-2 m-auto"></button></div>`;
+  box.appendChild(alert);
+  alert.querySelector("button").onclick = () => alert.remove();
+  setTimeout(() => alert.remove(), 7000);
+}
+
+function makeChart(canvasId, label, color) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return null;
+  return new Chart(canvas, {
+    type: "line",
+    data: { labels: [], datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { intersect: false, mode: "index" },
+      plugins: { legend: { position: "bottom" } },
+      scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: false } }
+    }
+  });
+}
+
+const colors = ["#2563EB", "#16A34A", "#F59E0B"];
+function chartDataset(chart, deviceId, label, color, valueField) {
+  let ds = chart.data.datasets.find(x => x.label === deviceId);
+  if (!ds) {
+    ds = { label: deviceId, borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 2, tension: .25, data: [] };
+    chart.data.datasets.push(ds);
+  }
+  return ds;
+}
+
+function updateDashboardCharts(payload) {
+  ["tempChart", "humidityChart"].forEach(id => {
+    const chart = window[id];
+    if (!chart) return;
+  });
+  const temp = window.tempChart, humidity = window.humidityChart;
+  if (temp) {
+    const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    if (!temp.data.labels.includes(time)) temp.data.labels.push(time);
+    chartDataset(temp, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "temperature").data.push(payload.temperature);
+    temp.data.labels = temp.data.labels.slice(-30);
+    temp.data.datasets.forEach(d => d.data = d.data.slice(-30));
+    temp.update("none");
+  }
+  if (humidity) {
+    const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    chartDataset(humidity, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "humidity").data.push(payload.humidity);
+    humidity.data.labels = humidity.data.labels.slice(-30);
+    humidity.data.datasets.forEach(d => d.data = d.data.slice(-30));
+    humidity.update("none");
+  }
+  const liveTemp = window.liveTempChart, liveHumidity = window.liveHumidityChart;
+  if (liveTemp) {
+    const selected = $("#monitorDevice")?.value;
+    if (selected && selected !== payload.deviceId) return;
+    const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    if (!liveTemp.data.labels.includes(time)) liveTemp.data.labels.push(time);
+    chartDataset(liveTemp, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "temperature").data.push(payload.temperature);
+    chartDataset(liveHumidity, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "humidity").data.push(payload.humidity);
+    liveTemp.data.labels = liveTemp.data.labels.slice(-60);
+    liveHumidity.data.labels = liveTemp.data.labels;
+    liveTemp.data.datasets.forEach(d => d.data=d.data.slice(-60));
+    liveHumidity.data.datasets.forEach(d => d.data=d.data.slice(-60));
+    liveTemp.update("none"); liveHumidity.update("none");
+  }
+}
+
+function chartDeviceIndex(id) {
+  return parseInt((id || "").replace(/\D/g,""),10) % colors.length || 0;
+}
+
+async function loadInitialCharts() {
+  if (!window.Chart) return;
+  if ($("#tempChart")) window.tempChart = makeChart("tempChart", "Nhiệt độ", "#2563EB");
+  if ($("#humidityChart")) window.humidityChart = makeChart("humidityChart", "Độ ẩm", "#2563EB");
+  if ($("#liveTempChart")) {
+    window.liveTempChart = makeChart("liveTempChart", "Nhiệt độ", "#2563EB");
+    window.liveHumidityChart = makeChart("liveHumidityChart", "Độ ẩm", "#2563EB");
+  }
+  if (window.initialReadings) {
+    window.initialReadings.forEach(r => updateDashboardCharts({
+      ...r,
+      recordedAt: r.recordedAt,
+      temperature: r.temperature,
+      humidity: r.humidity
+    }));
+  }
+}
+
+async function loadDevicesFilter() {
+  try {
+    const res = await fetch("/api/devices?pageSize=100");
+    if (!res.ok) return;
+    const data = await res.json();
+    const select = $("#historyDevice");
+    if (select) data.items.forEach(d => select.add(new Option(`${d.deviceCode} - ${d.name}`, d.deviceCode)));
+  } catch {}
+}
+
+async function loadHistory() {
+  const device = $("#historyDevice")?.value || "";
+  const from = $("#historyFrom")?.value;
+  const to = $("#historyTo")?.value;
+  const params = new URLSearchParams({ pageSize: "100" });
+  if (device) params.set("deviceId", device);
+  if (from) params.set("from", new Date(from).toISOString());
+  if (to) params.set("to", new Date(to).toISOString());
+  const res = await fetch(`/api/sensor-data/history?${params}`);
+  if (!res.ok) return;
+  const data = await res.json();
+  const body = $("#historyBody");
+  if (!body) return;
+  body.innerHTML = data.items.map((r,i)=>`<tr><td>${i+1}</td><td><strong>${r.device?.deviceCode||""}</strong></td><td>${r.temperature} °C</td><td>${r.humidity} %</td><td>${new Date(r.recordedAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${r.status==="Abnormal"?"badge-abnormal":"badge-online"}">${r.status}</span></td></tr>`).join("");
+  window.historyCsv = data.items;
+}
+
+async function loadAlerts() {
+  const res = await fetch("/api/alerts?pageSize=200");
+  if (!res.ok) return;
+  const data = await res.json();
+  const items = data.items;
+  $("#alertTotal").textContent = data.total;
+  $("#alertOpen").textContent = items.filter(x=>x.status==="Open").length;
+  $("#alertResolved").textContent = items.filter(x=>x.status==="Resolved").length;
+  $("#alertCritical").textContent = items.filter(x=>x.severity==="Critical").length;
+  renderAlerts(items);
+}
+function renderAlerts(items) {
+  const search = ($("#alertSearch")?.value || "").toLowerCase();
+  const status = $("#alertStatusFilter")?.value || "";
+  const body = $("#alertsBody");
+  if (!body) return;
+  body.innerHTML = items.filter(x=>(!status||x.status===status)&&(!search||JSON.stringify(x).toLowerCase().includes(search))).map(a=>`<tr><td>AL-${String(a.id).padStart(4,"0")}</td><td>${a.device?.deviceCode||""}</td><td>${a.alertType}</td><td>${a.actualValue} / ${a.thresholdValue}</td><td>${new Date(a.triggeredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${a.severity==="Critical"?"badge-abnormal":"badge-offline"}">${a.severity}</span></td><td>${a.status}</td><td>${a.status==="Open"?`<button class="btn btn-sm btn-outline-secondary" onclick="resolveAlert(${a.id})">Xử lý</button>`:"<i class='bi bi-check2-circle text-success'></i>"}</td></tr>`).join("");
+}
+async function resolveAlert(id) {
+  const note = prompt("Ghi chú xử lý:");
+  if (note === null) return;
+  const res = await fetch(`/api/alerts/${id}/resolve`, { method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(note) });
+  if (res.ok) loadAlerts();
+  else alert("Chỉ tài khoản Admin mới được xử lý cảnh báo.");
+}
+
+async function saveDevice() {
+  const id = $("#deviceId").value;
+  const payload = { deviceCode:$("#deviceCode").value, name:$("#deviceName").value, location:$("#deviceLocation").value, description:$("#deviceDescription").value, deviceType:$("#deviceType").value, isEnabled:$("#deviceEnabled").checked };
+  const res = await fetch(id?`/api/devices/${id}`:"/api/devices", { method:id?"PUT":"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload) });
+  if (res.ok) location.reload(); else alert(await res.text());
+}
+function editDevice(id,code,name,location,description,type,enabled) {
+  $("#deviceId").value=id; $("#deviceCode").value=code; $("#deviceName").value=name; $("#deviceLocation").value=location; $("#deviceDescription").value=description; $("#deviceType").value=type; $("#deviceEnabled").checked=enabled;
+  bootstrap.Modal.getOrCreateInstance($("#deviceModal")).show();
+}
+
+async function saveConfiguration() {
+  const id = $("#configId").value;
+  const payload={temperatureMin:$("#tempMin").value,temperatureMax:$("#tempMax").value,humidityMin:$("#humidityMin").value,humidityMax:$("#humidityMax").value,isActive:true};
+  const res=await fetch(`/api/configurations/${id}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  if(res.ok)showToast("Đã lưu","Cấu hình ngưỡng đã được cập nhật");
+  else alert(await res.text());
+}
+function resetConfiguration(){ $("#tempMin").value=18;$("#tempMax").value=35;$("#humidityMin").value=30;$("#humidityMax").value=70; }
+
+function initDevicePage() {
+  $("#deviceSearch")?.addEventListener("input", filterDevices);
+  $("#statusFilter")?.addEventListener("change", filterDevices);
+}
+function filterDevices(){
+  const text=($("#deviceSearch")?.value||"").toLowerCase(), status=$("#statusFilter")?.value||"";
+  $$("#devicesTable tbody tr").forEach(tr=>{
+    tr.style.display=(tr.textContent.toLowerCase().includes(text)&&(!status||tr.dataset.status===status))?"":"none";
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  startRealtime();
+  loadInitialCharts();
+  loadDevicesFilter();
+  initDevicePage();
+  $("#loadHistory")?.addEventListener("click", loadHistory);
+  $("#historyDevice")?.addEventListener("change", loadHistory);
+  if ($("#historyBody")) loadHistory();
+  if ($("#alertsBody")) loadAlerts();
+  $("#alertSearch")?.addEventListener("input", () => { const res={items:window.alertItems};});
+  $("#alertStatusFilter")?.addEventListener("change", () => loadAlerts());
+  $("#exportCsv")?.addEventListener("click", () => {
+    const rows=[["STT","Thiet bi","Nhiet do","Do am","Thoi gian","Trang thai"],...(window.historyCsv||[]).map((r,i)=>[i+1,r.device?.deviceCode,r.temperature,r.humidity,r.recordedAt,r.status])];
+    const csv=rows.map(r=>r.map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(",")).join("\n");
+    const link=document.createElement("a");link.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));link.download="sensor-history.csv";link.click();
+  });
+  $("#pauseMonitor")?.addEventListener("click", e=>{
+    if (!window.paused) window.paused=true; else window.paused=false;
+    e.currentTarget.innerHTML=window.paused?'Tiếp tục':'Tạm dừng';
+  });
+});

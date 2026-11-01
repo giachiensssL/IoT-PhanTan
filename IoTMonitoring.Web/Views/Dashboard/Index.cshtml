@@ -1,0 +1,20 @@
+@using IoTMonitoring.Web.Models
+@{ ViewData["Title"]="Tổng quan hệ thống"; var devices=(List<Device>)ViewBag.Devices; var readings=(List<SensorReading>)ViewBag.Readings; var latest=(List<SensorReading>)ViewBag.Latest; var alerts=(List<Alert>)ViewBag.Alerts; var online=devices.Count(x=>x.Status=="Online"); }
+<div class="page-title"><div><h1>Tổng quan hệ thống</h1><p>Theo dõi trạng thái và dữ liệu môi trường thời gian thực</p></div></div>
+<div class="stats-grid">
+<div class="stat-card"><div class="stat-top"><span>Tổng thiết bị</span><span class="stat-icon"><i class="bi bi-router"></i></span></div><h3>@devices.Count</h3><small>Thiết bị đã đăng ký</small></div>
+<div class="stat-card"><div class="stat-top"><span>Đang Online</span><span class="stat-icon" style="color:#16A34A;background:#DCFCE7"><i class="bi bi-wifi"></i></span></div><h3>@online</h3><small>Đang truyền dữ liệu</small></div>
+<div class="stat-card"><div class="stat-top"><span>Đang Offline</span><span class="stat-icon" style="color:#64748B;background:#F1F5F9"><i class="bi bi-wifi-off"></i></span></div><h3>@(devices.Count-online)</h3><small>Không nhận tín hiệu</small></div>
+<div class="stat-card"><div class="stat-top"><span>Nhiệt độ TB</span><span class="stat-icon"><i class="bi bi-thermometer-half"></i></span></div><h3>@(latest.Any()?latest.Average(x=>x.Temperature).ToString("0.1"):"--")°C</h3><small>Giá trị mới nhất</small></div>
+<div class="stat-card"><div class="stat-top"><span>Độ ẩm TB</span><span class="stat-icon"><i class="bi bi-droplet"></i></span></div><h3>@(latest.Any()?latest.Average(x=>x.Humidity).ToString("0.1"):"--")%</h3><small>Giá trị mới nhất</small></div>
+<div class="stat-card"><div class="stat-top"><span>Cảnh báo mở</span><span class="stat-icon" style="color:#DC2626;background:#FEE2E2"><i class="bi bi-exclamation-triangle"></i></span></div><h3>@ViewBag.Unresolved</h3><small>Chưa xử lý</small></div>
+</div>
+<div class="grid-2">
+<div class="panel"><div class="panel-head"><h2>Nhiệt độ thời gian thực</h2><small class="text-secondary">°C</small></div><div class="panel-body"><div class="chart-box"><canvas id="tempChart"></canvas></div></div></div>
+<div class="panel"><div class="panel-head"><h2>Độ ẩm thời gian thực</h2><small class="text-secondary">%</small></div><div class="panel-body"><div class="chart-box"><canvas id="humidityChart"></canvas></div></div></div>
+</div>
+<div class="grid-2">
+<div class="panel"><div class="panel-head"><h2>Trạng thái thiết bị</h2><a href="/Dashboard/Devices" class="btn btn-sm btn-outline-secondary">Xem tất cả</a></div><div class="table-responsive"><table class="table"><thead><tr><th>Mã thiết bị</th><th>Vị trí</th><th>Trạng thái</th><th>Nhiệt độ</th><th>Độ ẩm</th></tr></thead><tbody>@foreach(var d in devices){var r=latest.FirstOrDefault(x=>x.DeviceId==d.Id);<tr><td><strong>@d.DeviceCode</strong><div class="text-secondary">@d.Name</div></td><td>@d.Location</td><td><span class="badge-status @(d.Status=="Online"?"badge-online":"badge-offline")">@d.Status</span></td><td>@(r?.Temperature.ToString("0.1")??"--") °C</td><td>@(r?.Humidity.ToString("0.1")??"--") %</td></tr>}</tbody></table></div></div>
+<div class="panel"><div class="panel-head"><h2>Cảnh báo gần đây</h2><a href="/Dashboard/Alerts" class="btn btn-sm btn-outline-secondary">Quản lý cảnh báo</a></div><div class="table-responsive"><table class="table"><thead><tr><th>Thiết bị</th><th>Nội dung</th><th>Mức độ</th></tr></thead><tbody>@foreach(var a in alerts){<tr><td>@a.Device?.DeviceCode</td><td>@a.Message<div class="text-secondary">@a.TriggeredAt.ToLocalTime().ToString("dd/MM HH:mm")</div></td><td><span class="badge-status @(a.Severity=="Critical"?"badge-abnormal":"badge-offline")">@a.Severity</span></td></tr>}</tbody></table></div></div>
+</div>
+@section Scripts{<script>window.initialReadings=@Html.Raw(System.Text.Json.JsonSerializer.Serialize(readings.Select(x=>new { deviceId=x.Device?.DeviceCode, temperature=x.Temperature, humidity=x.Humidity, recordedAt=x.RecordedAt })));</script>}
