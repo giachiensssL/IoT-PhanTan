@@ -1,4 +1,4 @@
-using IoTMonitoring.Web.Data;
+using IoTMonitoring.Shared.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

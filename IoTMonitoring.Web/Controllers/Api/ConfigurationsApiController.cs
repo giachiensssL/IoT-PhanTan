@@ -1,5 +1,5 @@
-using IoTMonitoring.Web.Data;
-using IoTMonitoring.Web.Models;
+using IoTMonitoring.Shared.Data;
+using IoTMonitoring.Shared.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;

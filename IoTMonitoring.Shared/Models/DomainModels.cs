@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace IoTMonitoring.Web.Models;
+namespace IoTMonitoring.Shared.Models;
 
 public class User
 {
@@ -34,11 +34,36 @@ public class Device
 public class Sensor
 {
     public int Id { get; set; }
-    public int DeviceId { get; set; }
+    public int? DeviceId { get; set; }
+    [Required, MaxLength(50)] public string SensorCode { get; set; } = "";
+    [Required, MaxLength(100)] public string Name { get; set; } = "";
     [Required, MaxLength(50)] public string SensorType { get; set; } = "";
     [MaxLength(20)] public string Unit { get; set; } = "";
+    [MaxLength(100)] public string Location { get; set; } = "";
+    [Column(TypeName = "decimal(10,2)")] public decimal? MinThreshold { get; set; }
+    [Column(TypeName = "decimal(10,2)")] public decimal? MaxThreshold { get; set; }
     public bool IsActive { get; set; } = true;
+    [MaxLength(20)] public string Status { get; set; } = "Offline";
+    [MaxLength(20)] public string AlertStatus { get; set; } = "Normal";
+    [Column(TypeName = "decimal(10,2)")] public decimal? LastValue { get; set; }
+    public DateTime? LastMeasuredAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public Device? Device { get; set; }
+    public ICollection<SensorMeasurement> Measurements { get; set; } = new List<SensorMeasurement>();
+}
+
+public class SensorMeasurement
+{
+    public long Id { get; set; }
+    public int SensorId { get; set; }
+    [Column(TypeName = "decimal(10,2)")] public decimal Value { get; set; }
+    public DateTime MeasuredAt { get; set; } = DateTime.UtcNow;
+    [Column(TypeName = "decimal(10,2)")] public decimal? ThresholdMin { get; set; }
+    [Column(TypeName = "decimal(10,2)")] public decimal? ThresholdMax { get; set; }
+    [MaxLength(20)] public string AlertStatus { get; set; } = "Normal";
+    public bool IsAlert { get; set; }
+    [MaxLength(500)] public string? AlertMessage { get; set; }
+    public Sensor? Sensor { get; set; }
 }
 
 public class SensorReading
@@ -67,17 +92,19 @@ public class AlertConfiguration
 public class Alert
 {
     public long Id { get; set; }
-    public int DeviceId { get; set; }
+    public int? DeviceId { get; set; }
+    public int? SensorId { get; set; }
     [MaxLength(50)] public string AlertType { get; set; } = "";
     [MaxLength(500)] public string Message { get; set; } = "";
-    [Column(TypeName = "decimal(6,2)")] public decimal ActualValue { get; set; }
-    [Column(TypeName = "decimal(6,2)")] public decimal ThresholdValue { get; set; }
+    [Column(TypeName = "decimal(10,2)")] public decimal ActualValue { get; set; }
+    [Column(TypeName = "decimal(10,2)")] public decimal ThresholdValue { get; set; }
     [MaxLength(20)] public string Severity { get; set; } = "Warning";
     [MaxLength(20)] public string Status { get; set; } = "Open";
     public DateTime TriggeredAt { get; set; } = DateTime.UtcNow;
     public DateTime? ResolvedAt { get; set; }
     [MaxLength(1000)] public string? ResolutionNote { get; set; }
     public Device? Device { get; set; }
+    public Sensor? Sensor { get; set; }
 }
 
 public class DeviceStatusLog

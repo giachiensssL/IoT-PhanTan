@@ -1,6 +1,6 @@
-using IoTMonitoring.Web.Data;
+using IoTMonitoring.Shared.Data;
 using IoTMonitoring.Web.Hubs;
-using IoTMonitoring.Web.Models;
+using IoTMonitoring.Shared.Models;
 using IoTMonitoring.Web.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +18,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
     });
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IRabbitMqReadingPublisher, RabbitMqReadingPublisher>();
+builder.Services.AddHostedService<RabbitMqNotificationService>();
 builder.Services.AddHostedService<MqttIngestionService>();
 
 var app = builder.Build();
@@ -58,8 +60,28 @@ using (var scope = app.Services.CreateScope())
     {
         if (!db.Sensors.Any(x => x.DeviceId == device.Id))
             db.Sensors.AddRange(
-                new Sensor { DeviceId = device.Id, SensorType = "Temperature", Unit = "°C" },
-                new Sensor { DeviceId = device.Id, SensorType = "Humidity", Unit = "%" });
+                new Sensor
+                {
+                    DeviceId = device.Id,
+                    SensorCode = $"{device.DeviceCode}_TEMP",
+                    Name = $"Nhiệt độ {device.Name}",
+                    SensorType = "Temperature",
+                    Unit = "°C",
+                    Location = device.Location,
+                    MinThreshold = 18,
+                    MaxThreshold = 35
+                },
+                new Sensor
+                {
+                    DeviceId = device.Id,
+                    SensorCode = $"{device.DeviceCode}_HUM",
+                    Name = $"Độ ẩm {device.Name}",
+                    SensorType = "Humidity",
+                    Unit = "%",
+                    Location = device.Location,
+                    MinThreshold = 30,
+                    MaxThreshold = 70
+                });
     }
     if (!db.AlertConfigurations.Any(x => x.DeviceId == null))
         db.AlertConfigurations.Add(new AlertConfiguration());

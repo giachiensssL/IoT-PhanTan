@@ -1,4 +1,4 @@
-@using IoTMonitoring.Web.Models
+@using IoTMonitoring.Shared.Models
 @{ ViewData["Title"]="Tổng quan hệ thống"; var devices=(List<Device>)ViewBag.Devices; var readings=(List<SensorReading>)ViewBag.Readings; var latest=(List<SensorReading>)ViewBag.Latest; var alerts=(List<Alert>)ViewBag.Alerts; var online=devices.Count(x=>x.Status=="Online"); }
 <div class="page-title"><div><h1>Tổng quan hệ thống</h1><p>Theo dõi trạng thái và dữ liệu môi trường thời gian thực</p></div></div>
 <div class="stats-grid">

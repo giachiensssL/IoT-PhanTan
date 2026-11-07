@@ -1,5 +1,5 @@
 using System.Security.Claims;
-using IoTMonitoring.Web.Data;
+using IoTMonitoring.Shared.Data;
 using IoTMonitoring.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;

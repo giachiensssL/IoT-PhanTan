@@ -16,6 +16,15 @@ async function startRealtime() {
   signalRConnection.on("ReceiveSensorData", payload => {
     updateDashboardCharts(payload);
   });
+  signalRConnection.on("ReceiveMeasurement", payload => {
+    const deviceKey = payload.deviceCode || payload.sensorCode;
+    updateDashboardCharts({
+      deviceId: deviceKey,
+      recordedAt: payload.measuredAt,
+      temperature: payload.sensorType === "Temperature" ? payload.value : undefined,
+      humidity: payload.sensorType === "Humidity" ? payload.value : undefined
+    });
+  });
   signalRConnection.on("ReceiveAlert", payload => showToast("Cảnh báo mới", payload.message));
   signalRConnection.on("DeviceStatusChanged", payload => {
     if (payload.status === "Offline") showToast("Thiết bị Offline", payload.deviceId);
@@ -70,7 +79,7 @@ function updateDashboardCharts(payload) {
     if (!chart) return;
   });
   const temp = window.tempChart, humidity = window.humidityChart;
-  if (temp) {
+  if (temp && payload.temperature !== undefined) {
     const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
     if (!temp.data.labels.includes(time)) temp.data.labels.push(time);
     chartDataset(temp, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "temperature").data.push(payload.temperature);
@@ -78,8 +87,9 @@ function updateDashboardCharts(payload) {
     temp.data.datasets.forEach(d => d.data = d.data.slice(-30));
     temp.update("none");
   }
-  if (humidity) {
+  if (humidity && payload.humidity !== undefined) {
     const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    if (!humidity.data.labels.includes(time)) humidity.data.labels.push(time);
     chartDataset(humidity, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "humidity").data.push(payload.humidity);
     humidity.data.labels = humidity.data.labels.slice(-30);
     humidity.data.datasets.forEach(d => d.data = d.data.slice(-30));
@@ -91,8 +101,10 @@ function updateDashboardCharts(payload) {
     if (selected && selected !== payload.deviceId) return;
     const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
     if (!liveTemp.data.labels.includes(time)) liveTemp.data.labels.push(time);
-    chartDataset(liveTemp, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "temperature").data.push(payload.temperature);
-    chartDataset(liveHumidity, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "humidity").data.push(payload.humidity);
+    if (payload.temperature !== undefined)
+      chartDataset(liveTemp, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "temperature").data.push(payload.temperature);
+    if (payload.humidity !== undefined)
+      chartDataset(liveHumidity, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "humidity").data.push(payload.humidity);
     liveTemp.data.labels = liveTemp.data.labels.slice(-60);
     liveHumidity.data.labels = liveTemp.data.labels;
     liveTemp.data.datasets.forEach(d => d.data=d.data.slice(-60));

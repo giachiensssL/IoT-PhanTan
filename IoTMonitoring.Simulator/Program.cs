@@ -1,112 +1,139 @@
-using MQTTnet;
-using MQTTnet.Protocol;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 
-Console.WriteLine("IoT Monitoring Simulator");
+Console.WriteLine("IoT Sensor Clients Simulator (HTTP -> Sensor API -> RabbitMQ)");
 
-var broker = args.Length > 0 ? args[0] : "localhost";
-var devices = new[]
+var config = new ConfigurationBuilder()
+    .SetBasePath(AppContext.BaseDirectory)
+    .AddJsonFile("appsettings.json", optional: true)
+    .Build();
+
+var apiBaseUrl = args.Length > 0
+    ? args[0].TrimEnd('/')
+    : (config["SensorApiBaseUrl"] ?? "http://localhost:5044").TrimEnd('/');
+var intervalSeconds = int.TryParse(config["PublishIntervalSeconds"], out var s) ? s : 5;
+
+var sensors = new[]
 {
-    new DeviceConfiguration("DEVICE_001", "Phòng khách", 26.0, 58.0),
-    new DeviceConfiguration("DEVICE_002", "Phòng làm việc", 24.5, 52.0),
-    new DeviceConfiguration("DEVICE_003", "Phòng máy chủ", 31.0, 42.0)
+    new SimulatedSensor("DEVICE_001_TEMP", "Nhiệt độ Phòng khách", "Temperature", "°C", "Tầng 1", 18m, 35m, 26.0, 4.0),
+    new SimulatedSensor("DEVICE_001_HUM",  "Độ ẩm Phòng khách",   "Humidity",    "%",  "Tầng 1", 30m, 70m, 55.0, 10.0),
+    new SimulatedSensor("DEVICE_002_TEMP", "Nhiệt độ Phòng làm việc", "Temperature", "°C", "Tầng 2", 18m, 35m, 24.5, 4.0),
+    new SimulatedSensor("DEVICE_002_HUM",  "Độ ẩm Phòng làm việc",   "Humidity",    "%",  "Tầng 2", 30m, 70m, 52.0, 10.0),
+    new SimulatedSensor("DEVICE_003_TEMP", "Nhiệt độ Phòng máy chủ", "Temperature", "°C", "Tầng 3", 18m, 35m, 31.0, 5.0),
+    new SimulatedSensor("DEVICE_003_HUM",  "Độ ẩm Phòng máy chủ",   "Humidity",    "%",  "Tầng 3", 30m, 70m, 44.0, 10.0),
+    new SimulatedSensor("CO2_001",         "Cảm biến CO2 Phòng họp", "CO2",         "ppm","Tầng 2", 300m, 1000m, 650.0, 180.0)
 };
 
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
-var factory = new MqttClientFactory();
-var client = factory.CreateMqttClient();
-var options = new MqttClientOptionsBuilder()
-    .WithTcpServer(broker, 1883)
-    .WithClientId($"iot-simulator-{Guid.NewGuid():N}")
-    .WithCleanSession()
-    .Build();
+using var http = new HttpClient { BaseAddress = new Uri(apiBaseUrl), Timeout = TimeSpan.FromSeconds(10) };
 
+Console.WriteLine($"Target Sensor API: {apiBaseUrl}");
+
+// Ensure all simulated sensors are registered via POST /sensors
 while (!cts.IsCancellationRequested)
 {
     try
     {
-        await client.ConnectAsync(options, cts.Token);
-        Console.WriteLine($"Connected to MQTT broker {broker}:1883");
+        var existingResponse = await http.GetAsync("/sensors", cts.Token);
+        existingResponse.EnsureSuccessStatusCode();
+        var existingJson = await existingResponse.Content.ReadAsStringAsync(cts.Token);
+        using var doc = JsonDocument.Parse(existingJson);
+        var existingCodes = doc.RootElement.EnumerateArray()
+            .Select(x => x.GetProperty("sensorCode").GetString())
+            .Where(x => x is not null)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var sensor in sensors)
+        {
+            if (existingCodes.Contains(sensor.SensorCode))
+                continue;
+
+            var registerPayload = new
+            {
+                sensorCode = sensor.SensorCode,
+                name = sensor.Name,
+                sensorType = sensor.SensorType,
+                unit = sensor.Unit,
+                location = sensor.Location,
+                minThreshold = sensor.MinThreshold,
+                maxThreshold = sensor.MaxThreshold
+            };
+
+            var regResp = await http.PostAsJsonAsync("/sensors", registerPayload, cts.Token);
+            if (regResp.IsSuccessStatusCode || regResp.StatusCode == HttpStatusCode.Conflict)
+                Console.WriteLine($"Registered sensor: {sensor.SensorCode} ({sensor.Name})");
+            else
+                Console.WriteLine($"Failed to register {sensor.SensorCode}: {regResp.StatusCode}");
+        }
+
+        Console.WriteLine("All sensors ready. Starting telemetry loop...");
         break;
+    }
+    catch (OperationCanceledException)
+    {
+        return;
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"MQTT unavailable: {ex.Message}. Retrying in 5 seconds...");
-        await Task.Delay(5000, cts.Token);
+        Console.WriteLine($"Sensor API unavailable ({ex.Message}). Retrying in 5 seconds...");
+        await Task.Delay(TimeSpan.FromSeconds(5), cts.Token);
     }
 }
 
 var random = new Random();
 while (!cts.IsCancellationRequested)
 {
-    if (!client.IsConnected)
+    foreach (var sensor in sensors)
     {
-        try
-        {
-            await client.ConnectAsync(options, cts.Token);
-            Console.WriteLine("Reconnected to MQTT broker");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Reconnect failed: {ex.Message}");
-            await Task.Delay(5000, cts.Token);
-            continue;
-        }
-    }
+        var value = Math.Round(sensor.Baseline + (random.NextDouble() - 0.5) * sensor.Spread, 1);
 
-    foreach (var device in devices)
-    {
-        var temperature = Math.Round(device.Temperature + (random.NextDouble() - 0.5) * 4.0, 1);
-        var humidity = Math.Round(device.Humidity + (random.NextDouble() - 0.5) * 10.0, 1);
+        // ~10% chance to simulate a threshold-exceeding spike for demonstration
+        if (random.Next(1, 11) == 1)
+            value = Math.Round((double)sensor.MaxThreshold + random.Next(2, 8), 1);
 
-        if (random.Next(1, 100) == 1)
-            temperature += device.DeviceId == "DEVICE_003" ? 8 : -8;
-
-        var data = new
+        var payload = new
         {
-            deviceId = device.DeviceId,
-            temperature,
-            humidity,
-            timestamp = DateTime.UtcNow
+            value = (decimal)value,
+            measuredAt = DateTime.UtcNow
         };
-        var status = new
-        {
-            deviceId = device.DeviceId,
-            status = "Online",
-            timestamp = DateTime.UtcNow
-        };
-
-        var dataMessage = new MqttApplicationMessageBuilder()
-            .WithTopic($"iot/devices/{device.DeviceId}/data")
-            .WithPayload(System.Text.Json.JsonSerializer.Serialize(data))
-            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
-            .Build();
-        var statusMessage = new MqttApplicationMessageBuilder()
-            .WithTopic($"iot/devices/{device.DeviceId}/status")
-            .WithPayload(System.Text.Json.JsonSerializer.Serialize(status))
-            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
-            .Build();
 
         try
         {
-            await client.PublishAsync(statusMessage, cts.Token);
-            await client.PublishAsync(dataMessage, cts.Token);
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} {device.DeviceId} {device.Location}: {temperature} °C | {humidity} %");
+            var resp = await http.PostAsJsonAsync($"/sensors/{sensor.SensorCode}/readings", payload, cts.Token);
+            var flag = (decimal)value > sensor.MaxThreshold || (decimal)value < sensor.MinThreshold ? " [OVER THRESHOLD]" : "";
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} POST /sensors/{sensor.SensorCode}/readings -> {(int)resp.StatusCode} ({value} {sensor.Unit}){flag}");
+        }
+        catch (OperationCanceledException)
+        {
+            break;
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Publish failed for {device.DeviceId}: {ex.Message}");
+            Console.WriteLine($"Send failed for {sensor.SensorCode}: {ex.Message}");
         }
     }
 
-    await Task.Delay(5000, cts.Token);
+    try
+    {
+        await Task.Delay(TimeSpan.FromSeconds(intervalSeconds), cts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        break;
+    }
 }
 
-try
-{
-    await client.DisconnectAsync(cancellationToken: cts.Token);
-}
-catch { }
-
-public record DeviceConfiguration(string DeviceId, string Location, double Temperature, double Humidity);
+public record SimulatedSensor(
+    string SensorCode,
+    string Name,
+    string SensorType,
+    string Unit,
+    string Location,
+    decimal MinThreshold,
+    decimal MaxThreshold,
+    double Baseline,
+    double Spread);

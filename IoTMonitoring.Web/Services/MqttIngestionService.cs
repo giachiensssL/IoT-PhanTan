@@ -1,8 +1,8 @@
 using System.Text;
 using System.Text.Json;
-using IoTMonitoring.Web.Data;
+using IoTMonitoring.Shared.Data;
 using IoTMonitoring.Web.Hubs;
-using IoTMonitoring.Web.Models;
+using IoTMonitoring.Shared.Models;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using MQTTnet;
