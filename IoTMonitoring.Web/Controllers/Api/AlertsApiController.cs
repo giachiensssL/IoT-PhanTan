@@ -14,7 +14,7 @@ public class AlertsApiController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
-        var query = _db.Alerts.AsNoTracking().Include(x => x.Device);
+        var query = _db.Alerts.AsNoTracking().Include(x => x.Device).Include(x => x.Sensor);
         var total = await query.CountAsync();
         var items = await query.OrderByDescending(x => x.TriggeredAt)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();

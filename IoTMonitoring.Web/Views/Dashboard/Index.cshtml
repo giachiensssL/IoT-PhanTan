@@ -1,20 +1,112 @@
 @using IoTMonitoring.Shared.Models
-@{ ViewData["Title"]="Tổng quan hệ thống"; var devices=(List<Device>)ViewBag.Devices; var readings=(List<SensorReading>)ViewBag.Readings; var latest=(List<SensorReading>)ViewBag.Latest; var alerts=(List<Alert>)ViewBag.Alerts; var online=devices.Count(x=>x.Status=="Online"); }
-<div class="page-title"><div><h1>Tổng quan hệ thống</h1><p>Theo dõi trạng thái và dữ liệu môi trường thời gian thực</p></div></div>
+@{
+    ViewData["Title"] = "Tổng quan hệ thống";
+    var sensors = (List<Sensor>)ViewBag.Sensors;
+    var measurements = (List<SensorMeasurement>)ViewBag.Measurements;
+    var alerts = (List<Alert>)ViewBag.Alerts;
+    var online = sensors.Count(x => x.Status == "Online");
+    var tempSensors = sensors.Where(x => x.SensorType == "Temperature" && x.LastValue.HasValue).ToList();
+    var humSensors = sensors.Where(x => x.SensorType == "Humidity" && x.LastValue.HasValue).ToList();
+}
+<div class="page-title">
+    <div>
+        <h1>Tổng quan hệ thống</h1>
+        <p>Giám sát cảm biến IoT thời gian thực qua RabbitMQ &amp; SignalR</p>
+    </div>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#registerSensorModal">
+        <i class="bi bi-plus-lg"></i> Đăng ký cảm biến
+    </button>
+</div>
+
 <div class="stats-grid">
-<div class="stat-card"><div class="stat-top"><span>Tổng thiết bị</span><span class="stat-icon"><i class="bi bi-router"></i></span></div><h3>@devices.Count</h3><small>Thiết bị đã đăng ký</small></div>
-<div class="stat-card"><div class="stat-top"><span>Đang Online</span><span class="stat-icon" style="color:#16A34A;background:#DCFCE7"><i class="bi bi-wifi"></i></span></div><h3>@online</h3><small>Đang truyền dữ liệu</small></div>
-<div class="stat-card"><div class="stat-top"><span>Đang Offline</span><span class="stat-icon" style="color:#64748B;background:#F1F5F9"><i class="bi bi-wifi-off"></i></span></div><h3>@(devices.Count-online)</h3><small>Không nhận tín hiệu</small></div>
-<div class="stat-card"><div class="stat-top"><span>Nhiệt độ TB</span><span class="stat-icon"><i class="bi bi-thermometer-half"></i></span></div><h3>@(latest.Any()?latest.Average(x=>x.Temperature).ToString("0.1"):"--")°C</h3><small>Giá trị mới nhất</small></div>
-<div class="stat-card"><div class="stat-top"><span>Độ ẩm TB</span><span class="stat-icon"><i class="bi bi-droplet"></i></span></div><h3>@(latest.Any()?latest.Average(x=>x.Humidity).ToString("0.1"):"--")%</h3><small>Giá trị mới nhất</small></div>
-<div class="stat-card"><div class="stat-top"><span>Cảnh báo mở</span><span class="stat-icon" style="color:#DC2626;background:#FEE2E2"><i class="bi bi-exclamation-triangle"></i></span></div><h3>@ViewBag.Unresolved</h3><small>Chưa xử lý</small></div>
+    <div class="stat-card"><div class="stat-top"><span>Tổng cảm biến</span><span class="stat-icon"><i class="bi bi-cpu"></i></span></div><h3>@sensors.Count</h3><small>Cảm biến đã đăng ký</small></div>
+    <div class="stat-card"><div class="stat-top"><span>Đang Online</span><span class="stat-icon" style="color:#16A34A;background:#DCFCE7"><i class="bi bi-wifi"></i></span></div><h3>@online</h3><small>Đang truyền dữ liệu</small></div>
+    <div class="stat-card"><div class="stat-top"><span>Đang Offline</span><span class="stat-icon" style="color:#64748B;background:#F1F5F9"><i class="bi bi-wifi-off"></i></span></div><h3>@(sensors.Count - online)</h3><small>Không nhận tín hiệu</small></div>
+    <div class="stat-card"><div class="stat-top"><span>Nhiệt độ TB</span><span class="stat-icon"><i class="bi bi-thermometer-half"></i></span></div><h3>@(tempSensors.Any() ? tempSensors.Average(x => x.LastValue!.Value).ToString("0.1") : "--")°C</h3><small>Giá trị mới nhất</small></div>
+    <div class="stat-card"><div class="stat-top"><span>Độ ẩm TB</span><span class="stat-icon"><i class="bi bi-droplet"></i></span></div><h3>@(humSensors.Any() ? humSensors.Average(x => x.LastValue!.Value).ToString("0.1") : "--")%</h3><small>Giá trị mới nhất</small></div>
+    <div class="stat-card"><div class="stat-top"><span>Cảnh báo mở</span><span class="stat-icon" style="color:#DC2626;background:#FEE2E2"><i class="bi bi-exclamation-triangle"></i></span></div><h3 id="overviewAlertCount">@ViewBag.Unresolved</h3><small>Chưa xử lý</small></div>
 </div>
+
 <div class="grid-2">
-<div class="panel"><div class="panel-head"><h2>Nhiệt độ thời gian thực</h2><small class="text-secondary">°C</small></div><div class="panel-body"><div class="chart-box"><canvas id="tempChart"></canvas></div></div></div>
-<div class="panel"><div class="panel-head"><h2>Độ ẩm thời gian thực</h2><small class="text-secondary">%</small></div><div class="panel-body"><div class="chart-box"><canvas id="humidityChart"></canvas></div></div></div>
+    <div class="panel"><div class="panel-head"><h2>Nhiệt độ thời gian thực</h2><small class="text-secondary">°C</small></div><div class="panel-body"><div class="chart-box"><canvas id="tempChart"></canvas></div></div></div>
+    <div class="panel"><div class="panel-head"><h2>Độ ẩm thời gian thực</h2><small class="text-secondary">%</small></div><div class="panel-body"><div class="chart-box"><canvas id="humidityChart"></canvas></div></div></div>
 </div>
+
 <div class="grid-2">
-<div class="panel"><div class="panel-head"><h2>Trạng thái thiết bị</h2><a href="/Dashboard/Devices" class="btn btn-sm btn-outline-secondary">Xem tất cả</a></div><div class="table-responsive"><table class="table"><thead><tr><th>Mã thiết bị</th><th>Vị trí</th><th>Trạng thái</th><th>Nhiệt độ</th><th>Độ ẩm</th></tr></thead><tbody>@foreach(var d in devices){var r=latest.FirstOrDefault(x=>x.DeviceId==d.Id);<tr><td><strong>@d.DeviceCode</strong><div class="text-secondary">@d.Name</div></td><td>@d.Location</td><td><span class="badge-status @(d.Status=="Online"?"badge-online":"badge-offline")">@d.Status</span></td><td>@(r?.Temperature.ToString("0.1")??"--") °C</td><td>@(r?.Humidity.ToString("0.1")??"--") %</td></tr>}</tbody></table></div></div>
-<div class="panel"><div class="panel-head"><h2>Cảnh báo gần đây</h2><a href="/Dashboard/Alerts" class="btn btn-sm btn-outline-secondary">Quản lý cảnh báo</a></div><div class="table-responsive"><table class="table"><thead><tr><th>Thiết bị</th><th>Nội dung</th><th>Mức độ</th></tr></thead><tbody>@foreach(var a in alerts){<tr><td>@a.Device?.DeviceCode</td><td>@a.Message<div class="text-secondary">@a.TriggeredAt.ToLocalTime().ToString("dd/MM HH:mm")</div></td><td><span class="badge-status @(a.Severity=="Critical"?"badge-abnormal":"badge-offline")">@a.Severity</span></td></tr>}</tbody></table></div></div>
+    <div class="panel">
+        <div class="panel-head"><h2>Trạng thái cảm biến</h2><a href="/Dashboard/History" class="btn btn-sm btn-outline-secondary">Lịch sử đo</a></div>
+        <div class="table-responsive">
+            <table class="table" id="liveSensorsTable">
+                <thead><tr><th>Cảm biến</th><th>Vị trí</th><th>Giá trị</th><th>Ngưỡng</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                    @foreach (var s in sensors)
+                    {
+                        var alertClass = s.AlertStatus == "Critical" ? "badge-abnormal" : (s.AlertStatus == "Warning" ? "badge-offline" : (s.Status == "Online" ? "badge-online" : "badge-offline"));
+                        var statusLabel = s.AlertStatus != "Normal" ? s.AlertStatus : s.Status;
+                        <tr data-sensor-code="@s.SensorCode">
+                            <td><strong>@s.SensorCode</strong><div class="text-secondary">@s.Name</div></td>
+                            <td>@s.Location</td>
+                            <td class="sensor-value">@(s.LastValue.HasValue ? $"{s.LastValue:0.1} {s.Unit}" : "--")</td>
+                            <td>@(s.MinThreshold?.ToString("0.##") ?? "-") ~ @(s.MaxThreshold?.ToString("0.##") ?? "-") @s.Unit</td>
+                            <td><span class="badge-status sensor-status @alertClass">@statusLabel</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-head"><h2>Cảnh báo gần đây</h2><a href="/Dashboard/Alerts" class="btn btn-sm btn-outline-secondary">Quản lý cảnh báo</a></div>
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Cảm biến</th><th>Nội dung</th><th>Mức độ</th></tr></thead>
+                <tbody id="recentAlertsBody">
+                    @foreach (var a in alerts)
+                    {
+                        <tr>
+                            <td>@(a.Sensor?.SensorCode ?? a.Device?.DeviceCode)</td>
+                            <td>@a.Message<div class="text-secondary">@a.TriggeredAt.ToLocalTime().ToString("dd/MM HH:mm")</div></td>
+                            <td><span class="badge-status @(a.Severity == "Critical" ? "badge-abnormal" : "badge-offline")">@a.Severity</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
-@section Scripts{<script>window.initialReadings=@Html.Raw(System.Text.Json.JsonSerializer.Serialize(readings.Select(x=>new { deviceId=x.Device?.DeviceCode, temperature=x.Temperature, humidity=x.Humidity, recordedAt=x.RecordedAt })));</script>}
+
+<div class="modal fade" id="registerSensorModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Đăng ký cảm biến mới</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-2"><label class="form-label">Mã cảm biến</label><input id="regSensorCode" class="form-control" placeholder="VD: TEMP_04" /></div>
+                <div class="mb-2"><label class="form-label">Tên cảm biến</label><input id="regSensorName" class="form-control" placeholder="VD: Nhiệt độ Kho lạnh" /></div>
+                <div class="row g-2 mb-2">
+                    <div class="col"><label class="form-label">Loại</label><input id="regSensorType" class="form-control" value="Temperature" /></div>
+                    <div class="col"><label class="form-label">Đơn vị</label><input id="regSensorUnit" class="form-control" value="°C" /></div>
+                </div>
+                <div class="mb-2"><label class="form-label">Vị trí</label><input id="regSensorLocation" class="form-control" placeholder="VD: Tầng 1" /></div>
+                <div class="row g-2">
+                    <div class="col"><label class="form-label">Ngưỡng dưới</label><input id="regMinThreshold" type="number" step="0.1" class="form-control" value="18" /></div>
+                    <div class="col"><label class="form-label">Ngưỡng trên</label><input id="regMaxThreshold" type="number" step="0.1" class="form-control" value="35" /></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
+                <button type="button" class="btn btn-primary" onclick="registerSensor()">Đăng ký</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        window.initialReadings = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(measurements.Select(x => new {
+            deviceId = x.Sensor?.Device?.DeviceCode ?? x.Sensor?.SensorCode,
+            temperature = x.Sensor?.SensorType == "Temperature" ? (decimal?)x.Value : null,
+            humidity = x.Sensor?.SensorType == "Humidity" ? (decimal?)x.Value : null,
+            recordedAt = x.MeasuredAt
+        })));
+    </script>
+}

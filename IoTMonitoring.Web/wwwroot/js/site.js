@@ -24,8 +24,28 @@ async function startRealtime() {
       temperature: payload.sensorType === "Temperature" ? payload.value : undefined,
       humidity: payload.sensorType === "Humidity" ? payload.value : undefined
     });
+    const row = document.querySelector(`#liveSensorsTable tr[data-sensor-code="${payload.sensorCode}"]`);
+    if (row) {
+      row.querySelector(".sensor-value").textContent = `${Number(payload.value).toFixed(1)} ${payload.unit || ""}`;
+      const badge = row.querySelector(".sensor-status");
+      if (badge) {
+        badge.textContent = payload.alertStatus !== "Normal" ? payload.alertStatus : "Online";
+        badge.className = "badge-status sensor-status " + (payload.alertStatus === "Critical" ? "badge-abnormal" : (payload.alertStatus === "Warning" ? "badge-offline" : "badge-online"));
+      }
+    }
   });
-  signalRConnection.on("ReceiveAlert", payload => showToast("Cảnh báo mới", payload.message));
+  signalRConnection.on("ReceiveAlert", payload => {
+    showToast("Cảnh báo mới", payload.message);
+    const alertCount = $("#overviewAlertCount");
+    if (alertCount) alertCount.textContent = (parseInt(alertCount.textContent || "0", 10) + 1);
+    const recent = $("#recentAlertsBody");
+    if (recent) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${payload.sensorCode || payload.deviceId || ""}</td><td>${payload.message}<div class="text-secondary">${new Date(payload.triggeredAt).toLocaleString("vi-VN")}</div></td><td><span class="badge-status ${payload.severity === "Critical" ? "badge-abnormal" : "badge-offline"}">${payload.severity}</span></td>`;
+      recent.prepend(tr);
+      while (recent.children.length > 5) recent.lastElementChild.remove();
+    }
+  });
   signalRConnection.on("DeviceStatusChanged", payload => {
     if (payload.status === "Offline") showToast("Thiết bị Offline", payload.deviceId);
   });
@@ -137,29 +157,62 @@ async function loadInitialCharts() {
 
 async function loadDevicesFilter() {
   try {
-    const res = await fetch("/api/devices?pageSize=100");
+    const res = await fetch("/sensors");
     if (!res.ok) return;
-    const data = await res.json();
+    const sensors = await res.json();
+    window.registeredSensors = sensors;
     const select = $("#historyDevice");
-    if (select) data.items.forEach(d => select.add(new Option(`${d.deviceCode} - ${d.name}`, d.deviceCode)));
+    if (select) sensors.forEach(s => select.add(new Option(`${s.sensorCode} - ${s.name}`, s.sensorCode)));
   } catch {}
 }
 
 async function loadHistory() {
-  const device = $("#historyDevice")?.value || "";
+  const sensorCode = $("#historyDevice")?.value || "";
   const from = $("#historyFrom")?.value;
   const to = $("#historyTo")?.value;
   const params = new URLSearchParams({ pageSize: "100" });
-  if (device) params.set("deviceId", device);
   if (from) params.set("from", new Date(from).toISOString());
   if (to) params.set("to", new Date(to).toISOString());
-  const res = await fetch(`/api/sensor-data/history?${params}`);
-  if (!res.ok) return;
-  const data = await res.json();
+
+  let items = [];
+  if (sensorCode) {
+    const res = await fetch(`/sensors/${encodeURIComponent(sensorCode)}/readings?${params}`);
+    if (res.ok) {
+      const data = await res.json();
+      items = data.items || [];
+    }
+  } else {
+    const sensors = window.registeredSensors || await (await fetch("/sensors")).json();
+    const responses = await Promise.all(sensors.map(s => fetch(`/sensors/${encodeURIComponent(s.sensorCode)}/readings?${params}`)));
+    for (const res of responses) {
+      if (res.ok) {
+        const data = await res.json();
+        items.push(...(data.items || []));
+      }
+    }
+    items.sort((a, b) => new Date(b.measuredAt) - new Date(a.measuredAt));
+    items = items.slice(0, 100);
+  }
+
   const body = $("#historyBody");
   if (!body) return;
-  body.innerHTML = data.items.map((r,i)=>`<tr><td>${i+1}</td><td><strong>${r.device?.deviceCode||""}</strong></td><td>${r.temperature} °C</td><td>${r.humidity} %</td><td>${new Date(r.recordedAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${r.status==="Abnormal"?"badge-abnormal":"badge-online"}">${r.status}</span></td></tr>`).join("");
-  window.historyCsv = data.items;
+  body.innerHTML = items.map((r, i) => `<tr><td>${i + 1}</td><td><strong>${r.sensorCode}</strong><div class="text-secondary">${r.sensorName}</div></td><td>${r.value} ${r.unit || ""}</td><td>${r.minThreshold ?? "-"} ~ ${r.maxThreshold ?? "-"} ${r.unit || ""}</td><td>${new Date(r.measuredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${r.isAlert ? "badge-abnormal" : "badge-online"}">${r.alertStatus}</span></td></tr>`).join("");
+  window.historyCsv = items;
+}
+
+async function registerSensor() {
+  const payload = {
+    sensorCode: $("#regSensorCode").value,
+    name: $("#regSensorName").value,
+    sensorType: $("#regSensorType").value,
+    unit: $("#regSensorUnit").value,
+    location: $("#regSensorLocation").value,
+    minThreshold: parseFloat($("#regMinThreshold").value),
+    maxThreshold: parseFloat($("#regMaxThreshold").value)
+  };
+  const res = await fetch("/sensors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  if (res.ok) location.reload();
+  else alert(await res.text());
 }
 
 async function loadAlerts() {
@@ -178,7 +231,7 @@ function renderAlerts(items) {
   const status = $("#alertStatusFilter")?.value || "";
   const body = $("#alertsBody");
   if (!body) return;
-  body.innerHTML = items.filter(x=>(!status||x.status===status)&&(!search||JSON.stringify(x).toLowerCase().includes(search))).map(a=>`<tr><td>AL-${String(a.id).padStart(4,"0")}</td><td>${a.device?.deviceCode||""}</td><td>${a.alertType}</td><td>${a.actualValue} / ${a.thresholdValue}</td><td>${new Date(a.triggeredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${a.severity==="Critical"?"badge-abnormal":"badge-offline"}">${a.severity}</span></td><td>${a.status}</td><td>${a.status==="Open"?`<button class="btn btn-sm btn-outline-secondary" onclick="resolveAlert(${a.id})">Xử lý</button>`:"<i class='bi bi-check2-circle text-success'></i>"}</td></tr>`).join("");
+  body.innerHTML = items.filter(x=>(!status||x.status===status)&&(!search||JSON.stringify(x).toLowerCase().includes(search))).map(a=>`<tr><td>AL-${String(a.id).padStart(4,"0")}</td><td>${a.sensor?.sensorCode||a.device?.deviceCode||""}</td><td>${a.alertType}</td><td>${a.actualValue} / ${a.thresholdValue}</td><td>${new Date(a.triggeredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${a.severity==="Critical"?"badge-abnormal":"badge-offline"}">${a.severity}</span></td><td>${a.status}</td><td>${a.status==="Open"?`<button class="btn btn-sm btn-outline-secondary" onclick="resolveAlert(${a.id})">Xử lý</button>`:"<i class='bi bi-check2-circle text-success'></i>"}</td></tr>`).join("");
 }
 async function resolveAlert(id) {
   const note = prompt("Ghi chú xử lý:");

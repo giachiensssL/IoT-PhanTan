@@ -13,22 +13,27 @@ public class DashboardController : Controller
 
     public async Task<IActionResult> Index()
     {
-        var cutoff = DateTime.UtcNow.AddSeconds(-15);
-        var devices = await _db.Devices.AsNoTracking().ToListAsync();
-        foreach (var device in devices)
+        var cutoff = DateTime.UtcNow.AddSeconds(-30);
+        var sensors = await _db.Sensors.AsNoTracking().Include(x => x.Device).OrderBy(x => x.Id).ToListAsync();
+        foreach (var sensor in sensors)
         {
-            device.Status = device.LastSeenAt.HasValue && device.LastSeenAt.Value >= cutoff ? "Online" : "Offline";
+            sensor.Status = sensor.LastMeasuredAt.HasValue && sensor.LastMeasuredAt.Value >= cutoff ? "Online" : "Offline";
         }
-        var readings = await _db.SensorReadings.AsNoTracking()
-            .Where(x => x.RecordedAt >= DateTime.UtcNow.AddMinutes(-30))
-            .OrderBy(x => x.RecordedAt).Include(x => x.Device).ToListAsync();
-        var latest = await _db.SensorReadings.AsNoTracking()
-            .Include(x => x.Device).OrderByDescending(x => x.RecordedAt).Take(100).ToListAsync();
-        ViewBag.Devices = devices;
-        ViewBag.Readings = readings;
-        ViewBag.Latest = latest;
-        ViewBag.Alerts = await _db.Alerts.AsNoTracking().Include(x => x.Device)
-            .OrderByDescending(x => x.TriggeredAt).Take(5).ToListAsync();
+        var measurements = await _db.SensorMeasurements.AsNoTracking()
+            .Where(x => x.MeasuredAt >= DateTime.UtcNow.AddMinutes(-30))
+            .OrderBy(x => x.MeasuredAt)
+            .Include(x => x.Sensor)
+                .ThenInclude(s => s!.Device)
+            .ToListAsync();
+
+        ViewBag.Sensors = sensors;
+        ViewBag.Measurements = measurements;
+        ViewBag.Alerts = await _db.Alerts.AsNoTracking()
+            .Include(x => x.Device)
+            .Include(x => x.Sensor)
+            .OrderByDescending(x => x.TriggeredAt)
+            .Take(5)
+            .ToListAsync();
         ViewBag.Unresolved = await _db.Alerts.CountAsync(x => x.Status == "Open");
         return View();
     }
