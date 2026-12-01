@@ -16,68 +16,126 @@ public class SensorsController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly IRabbitMqReadingPublisher _publisher;
+    private readonly ISensorService _sensorService;
 
-    public SensorsController(AppDbContext db, IRabbitMqReadingPublisher publisher)
+    public SensorsController(
+        AppDbContext db,
+        IRabbitMqReadingPublisher publisher,
+        ISensorService? sensorService = null)
     {
         _db = db;
         _publisher = publisher;
+        _sensorService = sensorService ?? new SensorService(db);
     }
 
     [HttpPost]
-    public async Task<IActionResult> Register([FromBody] RegisterSensorRequest request)
+    public async Task<IActionResult> Register([FromBody] RegisterSensorRequest request, CancellationToken ct = default)
     {
         if (!ModelState.IsValid)
             return ValidationProblem(ModelState);
 
-        var code = string.IsNullOrWhiteSpace(request.SensorCode)
-            ? $"SENSOR_{Guid.NewGuid():N}"[..15].ToUpperInvariant()
-            : request.SensorCode.Trim();
-
-        if (await _db.Sensors.AnyAsync(x => x.SensorCode == code))
-            return Conflict(new { message = $"Cảm biến với mã '{code}' đã tồn tại." });
-
         var maxThreshold = request.MaxThreshold ?? request.Threshold;
-        if (request.MinThreshold.HasValue && maxThreshold.HasValue && request.MinThreshold > maxThreshold)
-            return BadRequest(new { message = "Ngưỡng tối thiểu không được lớn hơn ngưỡng tối đa." });
+        var (ok, statusCode, error, sensor) = await _sensorService.RegisterAsync(
+            request.SensorCode,
+            request.Name,
+            request.SensorType,
+            request.Unit,
+            request.Location,
+            request.MinThreshold,
+            maxThreshold,
+            request.DeviceId,
+            ct);
 
-        var sensor = new Sensor
-        {
-            SensorCode = code,
-            Name = request.Name.Trim(),
-            SensorType = request.SensorType.Trim(),
-            Unit = request.Unit?.Trim() ?? "",
-            Location = request.Location?.Trim() ?? "",
-            MinThreshold = request.MinThreshold,
-            MaxThreshold = maxThreshold,
-            DeviceId = request.DeviceId,
-            IsActive = true,
-            Status = "Offline",
-            AlertStatus = "Normal",
-            CreatedAt = DateTime.UtcNow
-        };
-
-        _db.Sensors.Add(sensor);
-        await _db.SaveChangesAsync();
+        if (!ok || sensor is null)
+            return StatusCode(statusCode, new { message = error });
 
         return CreatedAtAction(nameof(GetById), new { id = sensor.Id }, MapSensor(sensor));
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] string? sensorType = null)
+    public async Task<IActionResult> GetAll([FromQuery] string? sensorType = null, [FromQuery] bool includeInactive = false, CancellationToken ct = default)
     {
-        var query = _db.Sensors.AsNoTracking().AsQueryable();
-        if (!string.IsNullOrWhiteSpace(sensorType))
-            query = query.Where(x => x.SensorType == sensorType);
-
-        var sensors = await query.OrderBy(x => x.Id).ToListAsync();
+        var sensors = await _sensorService.GetAllAsync(sensorType, includeInactive, ct);
         return Ok(sensors.Select(MapSensor));
     }
 
     [HttpGet("{id}")]
-    public async Task<IActionResult> GetById(string id)
+    public async Task<IActionResult> GetById(string id, CancellationToken ct = default)
     {
-        var sensor = await FindSensorAsync(id);
+        var sensor = await _sensorService.FindSensorAsync(id, asNoTracking: true, ct);
         return sensor is null ? NotFound(new { message = "Không tìm thấy cảm biến." }) : Ok(MapSensor(sensor));
+    }
+
+    [HttpPut("{id}")]
+    public async Task<IActionResult> Update(string id, [FromBody] UpdateSensorRequest request, CancellationToken ct = default)
+    {
+        if (!ModelState.IsValid)
+            return ValidationProblem(ModelState);
+
+        var (ok, statusCode, error, sensor) = await _sensorService.UpdateAsync(
+            id, request.Name, request.SensorType, request.Unit, request.Location,
+            request.MinThreshold, request.MaxThreshold, request.IsActive, ct);
+
+        if (!ok || sensor is null)
+            return StatusCode(statusCode, new { message = error });
+
+        return Ok(MapSensor(sensor));
+    }
+
+    [HttpPatch("{id}/threshold")]
+    public async Task<IActionResult> UpdateThreshold(string id, [FromBody] UpdateThresholdRequest request, CancellationToken ct = default)
+    {
+        var (ok, statusCode, error, sensor) = await _sensorService.UpdateThresholdAsync(
+            id, request.MinThreshold, request.MaxThreshold, ct);
+
+        if (!ok || sensor is null)
+            return StatusCode(statusCode, new { message = error });
+
+        return Ok(MapSensor(sensor));
+    }
+
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(string id, CancellationToken ct = default)
+    {
+        var deleted = await _sensorService.DeactivateAsync(id, ct);
+        return deleted ? NoContent() : NotFound(new { message = "Không tìm thấy cảm biến." });
+    }
+
+    [HttpGet("readings")]
+    public async Task<IActionResult> GetAllReadings(
+        [FromQuery] string? sensorCode = null,
+        [FromQuery] string? sensorType = null,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 100,
+        CancellationToken ct = default)
+    {
+        if (from.HasValue && to.HasValue && from > to)
+            return BadRequest(new { message = "Thời gian bắt đầu (from) không được lớn hơn thời gian kết thúc (to)." });
+
+        var (total, items) = await _sensorService.GetAllReadingsAsync(sensorCode, sensorType, from, to, page, pageSize, ct);
+        return Ok(new
+        {
+            total,
+            page = Math.Max(1, page),
+            pageSize = Math.Clamp(pageSize, 1, 1000),
+            items = items.Select(m => MapMeasurement(m.Sensor!, m))
+        });
+    }
+
+    [HttpGet("analytics")]
+    public async Task<IActionResult> GetAnalytics(
+        [FromQuery] string? sensorCode = null,
+        [FromQuery] DateTime? from = null,
+        [FromQuery] DateTime? to = null,
+        CancellationToken ct = default)
+    {
+        if (from.HasValue && to.HasValue && from > to)
+            return BadRequest(new { message = "Thời gian bắt đầu (from) không được lớn hơn thời gian kết thúc (to)." });
+
+        var result = await _sensorService.GetAnalyticsAsync(sensorCode, from, to, ct);
+        return Ok(result);
     }
 
     [HttpPost("{id}/readings")]
@@ -252,4 +310,21 @@ public class CreateReadingRequest
 {
     [Required] public decimal Value { get; set; }
     public DateTime? MeasuredAt { get; set; }
+}
+
+public class UpdateSensorRequest
+{
+    [Required, MaxLength(100)] public string Name { get; set; } = "";
+    [Required, MaxLength(50)] public string SensorType { get; set; } = "";
+    [MaxLength(20)] public string? Unit { get; set; }
+    [MaxLength(100)] public string? Location { get; set; }
+    public decimal? MinThreshold { get; set; }
+    public decimal? MaxThreshold { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public class UpdateThresholdRequest
+{
+    public decimal? MinThreshold { get; set; }
+    public decimal? MaxThreshold { get; set; }
 }

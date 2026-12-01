@@ -21,10 +21,14 @@ public class AppDbContext : DbContext
         b.Entity<User>().HasIndex(x => x.Username).IsUnique();
         b.Entity<Device>().HasIndex(x => x.DeviceCode).IsUnique();
         b.Entity<Sensor>().HasIndex(x => x.SensorCode).IsUnique();
+        b.Entity<Sensor>().HasIndex(x => x.SensorType);
         b.Entity<SensorMeasurement>().HasIndex(x => new { x.SensorId, x.MeasuredAt });
+        b.Entity<SensorMeasurement>().HasIndex(x => x.MessageId).IsUnique();
         b.Entity<SensorReading>().HasIndex(x => new { x.DeviceId, x.RecordedAt });
         b.Entity<Alert>().HasIndex(x => new { x.DeviceId, x.TriggeredAt });
         b.Entity<Alert>().HasIndex(x => new { x.SensorId, x.TriggeredAt });
+        b.Entity<Alert>().HasIndex(x => x.Status);
+        b.Entity<Alert>().HasIndex(x => x.TriggeredAt);
         b.Entity<DeviceStatusLog>().HasIndex(x => new { x.DeviceId, x.RecordedAt });
 
         b.Entity<Sensor>().HasOne(x => x.Device).WithMany(x => x.Sensors).HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.SetNull);

@@ -56,6 +56,7 @@ public class SensorMeasurement
 {
     public long Id { get; set; }
     public int SensorId { get; set; }
+    [MaxLength(64)] public string? MessageId { get; set; }
     [Column(TypeName = "decimal(10,2)")] public decimal Value { get; set; }
     public DateTime MeasuredAt { get; set; } = DateTime.UtcNow;
     [Column(TypeName = "decimal(10,2)")] public decimal? ThresholdMin { get; set; }

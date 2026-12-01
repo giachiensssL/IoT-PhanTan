@@ -18,6 +18,8 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
     });
 builder.Services.AddAuthorization();
+builder.Services.AddProblemDetails();
+builder.Services.AddScoped<ISensorService, SensorService>();
 builder.Services.AddSingleton<IRabbitMqReadingPublisher, RabbitMqReadingPublisher>();
 builder.Services.AddHostedService<RabbitMqNotificationService>();
 builder.Services.AddHostedService<MqttIngestionService>();
@@ -29,11 +31,30 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+if (app.Configuration.GetValue("EnableHttpsRedirection", false))
+    app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapGet("/health", async (AppDbContext db, IConfiguration cfg) =>
+{
+    var dbOk = false;
+    try { dbOk = await db.Database.CanConnectAsync(); } catch { }
+
+    var mqOk = false;
+    try
+    {
+        var factory = IoTMonitoring.Shared.Messaging.RabbitMqHelper.CreateConnectionFactory(cfg);
+        using var conn = factory.CreateConnection();
+        mqOk = conn.IsOpen;
+    }
+    catch { }
+
+    var status = dbOk && mqOk ? "Healthy" : "Degraded";
+    return Results.Ok(new { status, database = dbOk, rabbitmq = mqOk, timestamp = DateTime.UtcNow });
+});
 
 app.MapHub<SensorHub>("/sensorHub");
 app.MapControllerRoute("default", "{controller=Dashboard}/{action=Index}/{id?}");
@@ -41,7 +62,20 @@ app.MapControllerRoute("default", "{controller=Dashboard}/{action=Index}/{id?}")
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.EnsureCreated();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    for (var attempt = 1; attempt <= 10; attempt++)
+    {
+        try
+        {
+            db.Database.Migrate();
+            break;
+        }
+        catch (Exception ex) when (attempt < 10)
+        {
+            logger.LogWarning(ex, "Database not ready (attempt {Attempt}/10). Retrying in 3s...", attempt);
+            Thread.Sleep(3000);
+        }
+    }
     if (!db.Users.Any())
         db.Users.Add(new User
         {
