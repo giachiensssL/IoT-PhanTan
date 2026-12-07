@@ -48,14 +48,24 @@ public class MonitorWorker : BackgroundService
                     {
                         var json = Encoding.UTF8.GetString(ea.Body.ToArray());
                         var msg = JsonSerializer.Deserialize<SensorReadingQueuedMessage>(json);
-                        if (msg is not null)
-                            await ProcessMessageAsync(msg, channel, stoppingToken);
+                        if (msg is null || msg.SensorId <= 0 || string.IsNullOrWhiteSpace(msg.SensorCode))
+                        {
+                            _logger.LogWarning("Invalid sensor reading message routed to DLQ");
+                            channel.BasicNack(ea.DeliveryTag, multiple: false, requeue: false);
+                            return;
+                        }
 
+                        await ProcessMessageAsync(msg, channel, stoppingToken);
                         channel.BasicAck(ea.DeliveryTag, multiple: false);
+                    }
+                    catch (JsonException ex)
+                    {
+                        _logger.LogWarning(ex, "Malformed JSON message routed to DLQ");
+                        channel.BasicNack(ea.DeliveryTag, multiple: false, requeue: false);
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Error processing sensor reading message");
+                        _logger.LogError(ex, "Error processing sensor reading message; routing to DLQ");
                         channel.BasicNack(ea.DeliveryTag, multiple: false, requeue: false);
                     }
                 };
@@ -85,13 +95,20 @@ public class MonitorWorker : BackgroundService
         }
     }
 
-    private async Task ProcessMessageAsync(
+    public async Task ProcessMessageAsync(
         SensorReadingQueuedMessage msg,
-        IModel channel,
+        IModel? channel,
         CancellationToken stoppingToken)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        if (!string.IsNullOrWhiteSpace(msg.MessageId) &&
+            await db.SensorMeasurements.AnyAsync(x => x.MessageId == msg.MessageId, stoppingToken))
+        {
+            _logger.LogInformation("Duplicate message {MessageId} for {SensorCode}; skipping", msg.MessageId, msg.SensorCode);
+            return;
+        }
 
         var sensor = await db.Sensors
             .Include(x => x.Device)
@@ -108,6 +125,7 @@ public class MonitorWorker : BackgroundService
         var measurement = new SensorMeasurement
         {
             SensorId = sensor.Id,
+            MessageId = msg.MessageId,
             Value = msg.Value,
             MeasuredAt = msg.MeasuredAt,
             ThresholdMin = sensor.MinThreshold,
@@ -131,47 +149,55 @@ public class MonitorWorker : BackgroundService
         }
 
         Alert? createdAlert = null;
+        var activeAlerts = await db.Alerts
+            .Where(x => x.SensorId == sensor.Id && x.Status != "Resolved")
+            .OrderByDescending(x => x.TriggeredAt)
+            .ToListAsync(stoppingToken);
+
         if (isAlert && alertMessage is not null)
         {
-            createdAlert = new Alert
+            var existing = activeAlerts.FirstOrDefault();
+            if (existing is null)
             {
-                DeviceId = sensor.DeviceId,
-                SensorId = sensor.Id,
-                AlertType = sensor.SensorType,
-                Message = alertMessage,
-                ActualValue = msg.Value,
-                ThresholdValue = thresholdExceeded,
-                Severity = severity,
-                Status = "Open",
-                TriggeredAt = DateTime.UtcNow
-            };
-            db.Alerts.Add(createdAlert);
+                createdAlert = new Alert
+                {
+                    DeviceId = sensor.DeviceId,
+                    SensorId = sensor.Id,
+                    AlertType = sensor.SensorType,
+                    Message = alertMessage,
+                    ActualValue = msg.Value,
+                    ThresholdValue = thresholdExceeded,
+                    Severity = severity,
+                    Status = "Open",
+                    TriggeredAt = DateTime.UtcNow
+                };
+                db.Alerts.Add(createdAlert);
+            }
+            else if (existing.Severity != severity && severity == "Critical")
+            {
+                existing.Severity = severity;
+                existing.ActualValue = msg.Value;
+                existing.ThresholdValue = thresholdExceeded;
+                existing.Message = alertMessage;
+                createdAlert = existing;
+            }
+        }
+        else if (activeAlerts.Count > 0)
+        {
+            foreach (var openAlert in activeAlerts)
+            {
+                openAlert.Status = "Resolved";
+                openAlert.ResolvedAt = DateTime.UtcNow;
+                openAlert.ResolutionNote = "Tự động giải quyết: giá trị cảm biến đã trở về ngưỡng bình thường.";
+            }
         }
 
         await db.SaveChangesAsync(stoppingToken);
 
-        var readingEvent = new ReadingProcessedEvent(
-            measurement.Id,
-            sensor.Id,
-            sensor.SensorCode,
-            sensor.Name,
-            sensor.SensorType,
-            sensor.Unit,
-            sensor.Location,
-            measurement.Value,
-            measurement.MeasuredAt,
-            sensor.MinThreshold,
-            sensor.MaxThreshold,
-            alertStatus,
-            isAlert,
-            sensor.Device?.DeviceCode);
-
-        PublishEvent(channel, RabbitMqConstants.ReadingProcessedRoutingKey, readingEvent);
-
-        if (createdAlert is not null)
+        if (channel is not null)
         {
-            var alertEvent = new ThresholdAlertEvent(
-                createdAlert.Id,
+            var readingEvent = new ReadingProcessedEvent(
+                measurement.Id,
                 sensor.Id,
                 sensor.SensorCode,
                 sensor.Name,
@@ -179,17 +205,38 @@ public class MonitorWorker : BackgroundService
                 sensor.Unit,
                 sensor.Location,
                 measurement.Value,
+                measurement.MeasuredAt,
                 sensor.MinThreshold,
                 sensor.MaxThreshold,
-                thresholdExceeded,
                 alertStatus,
-                severity,
-                createdAlert.Message,
-                createdAlert.TriggeredAt,
+                isAlert,
                 sensor.Device?.DeviceCode);
 
-            PublishEvent(channel, RabbitMqConstants.AlertTriggeredRoutingKey, alertEvent);
-            _logger.LogWarning("ALERT [{Severity}] {Message}", severity, createdAlert.Message);
+            PublishEvent(channel, RabbitMqConstants.ReadingProcessedRoutingKey, readingEvent);
+
+            if (createdAlert is not null)
+            {
+                var alertEvent = new ThresholdAlertEvent(
+                    createdAlert.Id,
+                    sensor.Id,
+                    sensor.SensorCode,
+                    sensor.Name,
+                    sensor.SensorType,
+                    sensor.Unit,
+                    sensor.Location,
+                    measurement.Value,
+                    sensor.MinThreshold,
+                    sensor.MaxThreshold,
+                    thresholdExceeded,
+                    alertStatus,
+                    severity,
+                    createdAlert.Message,
+                    createdAlert.TriggeredAt,
+                    sensor.Device?.DeviceCode);
+
+                PublishEvent(channel, RabbitMqConstants.AlertTriggeredRoutingKey, alertEvent);
+                _logger.LogWarning("ALERT [{Severity}] {Message}", severity, createdAlert.Message);
+            }
         }
         else
         {

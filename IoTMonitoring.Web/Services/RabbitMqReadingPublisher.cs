@@ -28,18 +28,41 @@ public sealed class RabbitMqReadingPublisher : IRabbitMqReadingPublisher, IDispo
     {
         lock (_sync)
         {
-            EnsureChannel();
-            var json = JsonSerializer.Serialize(message);
-            var body = Encoding.UTF8.GetBytes(json);
-            var props = _channel!.CreateBasicProperties();
-            props.Persistent = true;
-            props.ContentType = "application/json";
+            Exception? lastError = null;
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                try
+                {
+                    EnsureChannel();
+                    var enriched = string.IsNullOrWhiteSpace(message.MessageId)
+                        ? message with { MessageId = Guid.NewGuid().ToString("N") }
+                        : message;
+                    var json = JsonSerializer.Serialize(enriched);
+                    var body = Encoding.UTF8.GetBytes(json);
+                    var props = _channel!.CreateBasicProperties();
+                    props.Persistent = true;
+                    props.ContentType = "application/json";
+                    props.MessageId = enriched.MessageId;
 
-            _channel.BasicPublish(
-                exchange: "",
-                routingKey: RabbitMqConstants.ReadingsQueue,
-                basicProperties: props,
-                body: body);
+                    _channel.BasicPublish(
+                        exchange: "",
+                        routingKey: RabbitMqConstants.ReadingsQueue,
+                        basicProperties: props,
+                        body: body);
+
+                    _channel.WaitForConfirmsOrDie(TimeSpan.FromSeconds(5));
+                    return;
+                }
+                catch (Exception ex) when (attempt < 2)
+                {
+                    lastError = ex;
+                    _logger.LogWarning(ex, "RabbitMQ publish attempt {Attempt} failed; reconnecting...", attempt);
+                    ResetChannel();
+                }
+            }
+
+            if (lastError is not null)
+                throw lastError;
         }
     }
 
@@ -48,14 +71,22 @@ public sealed class RabbitMqReadingPublisher : IRabbitMqReadingPublisher, IDispo
         if (_connection is { IsOpen: true } && _channel is { IsOpen: true })
             return;
 
-        _channel?.Dispose();
-        _connection?.Dispose();
+        ResetChannel();
 
         var factory = RabbitMqHelper.CreateConnectionFactory(_configuration);
         _connection = factory.CreateConnection();
         _channel = _connection.CreateModel();
+        _channel.ConfirmSelect();
         RabbitMqHelper.DeclareTopology(_channel);
-        _logger.LogInformation("RabbitMQ publisher connected to {Host}:{Port}", factory.HostName, factory.Port);
+        _logger.LogInformation("RabbitMQ publisher connected to {Host}:{Port} with Publisher Confirms", factory.HostName, factory.Port);
+    }
+
+    private void ResetChannel()
+    {
+        _channel?.Dispose();
+        _connection?.Dispose();
+        _channel = null;
+        _connection = null;
     }
 
     public void Dispose()

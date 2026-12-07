@@ -39,12 +39,17 @@ public class RabbitMqNotificationService : BackgroundService
                 channel = connection.CreateModel();
 
                 RabbitMqHelper.DeclareTopology(channel);
+                var notifArgs = new Dictionary<string, object>
+                {
+                    ["x-dead-letter-exchange"] = RabbitMqConstants.DeadLetterExchange,
+                    ["x-dead-letter-routing-key"] = NotificationQueue
+                };
                 channel.QueueDeclare(
                     queue: NotificationQueue,
                     durable: true,
                     exclusive: false,
                     autoDelete: false,
-                    arguments: null);
+                    arguments: notifArgs);
                 channel.QueueBind(NotificationQueue, RabbitMqConstants.EventsExchange, RabbitMqConstants.ReadingProcessedRoutingKey);
                 channel.QueueBind(NotificationQueue, RabbitMqConstants.EventsExchange, RabbitMqConstants.AlertTriggeredRoutingKey);
 

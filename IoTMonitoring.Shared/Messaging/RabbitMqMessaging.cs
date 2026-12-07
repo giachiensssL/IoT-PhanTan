@@ -6,6 +6,9 @@ namespace IoTMonitoring.Shared.Messaging;
 public static class RabbitMqConstants
 {
     public const string ReadingsQueue = "iot.sensor.readings";
+    public const string ReadingsDlq = "iot.sensor.readings.dlq";
+    public const string NotificationDlq = "iot.notification.dlq";
+    public const string DeadLetterExchange = "iot.sensor.dlx";
     public const string EventsExchange = "iot.sensor.events";
     public const string ReadingProcessedRoutingKey = "reading.processed";
     public const string AlertTriggeredRoutingKey = "alert.triggered";
@@ -15,7 +18,8 @@ public record SensorReadingQueuedMessage(
     int SensorId,
     string SensorCode,
     decimal Value,
-    DateTime MeasuredAt);
+    DateTime MeasuredAt,
+    string? MessageId = null);
 
 public record ReadingProcessedEvent(
     long MeasurementId,
@@ -69,12 +73,47 @@ public static class RabbitMqHelper
 
     public static void DeclareTopology(IModel channel)
     {
+        channel.ExchangeDeclare(
+            exchange: RabbitMqConstants.DeadLetterExchange,
+            type: ExchangeType.Direct,
+            durable: true,
+            autoDelete: false,
+            arguments: null);
+
+        channel.QueueDeclare(
+            queue: RabbitMqConstants.ReadingsDlq,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: null);
+        channel.QueueBind(
+            queue: RabbitMqConstants.ReadingsDlq,
+            exchange: RabbitMqConstants.DeadLetterExchange,
+            routingKey: RabbitMqConstants.ReadingsQueue);
+
+        channel.QueueDeclare(
+            queue: RabbitMqConstants.NotificationDlq,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: null);
+        channel.QueueBind(
+            queue: RabbitMqConstants.NotificationDlq,
+            exchange: RabbitMqConstants.DeadLetterExchange,
+            routingKey: "iot.notification.service");
+
+        var readingsArgs = new Dictionary<string, object>
+        {
+            ["x-dead-letter-exchange"] = RabbitMqConstants.DeadLetterExchange,
+            ["x-dead-letter-routing-key"] = RabbitMqConstants.ReadingsQueue
+        };
+
         channel.QueueDeclare(
             queue: RabbitMqConstants.ReadingsQueue,
             durable: true,
             exclusive: false,
             autoDelete: false,
-            arguments: null);
+            arguments: readingsArgs);
 
         channel.ExchangeDeclare(
             exchange: RabbitMqConstants.EventsExchange,

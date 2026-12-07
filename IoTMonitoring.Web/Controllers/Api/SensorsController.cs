@@ -156,7 +156,8 @@ public class SensorsController : ControllerBase
             sensor.Id,
             sensor.SensorCode,
             request.Value,
-            measuredAt);
+            measuredAt,
+            Guid.NewGuid().ToString("N"));
 
         try
         {
