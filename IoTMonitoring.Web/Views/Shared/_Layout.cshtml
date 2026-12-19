@@ -32,7 +32,7 @@
             <button class="icon-btn" id="sidebarToggle"><i class="bi bi-list"></i></button>
             <div class="header-title">@ViewData["Title"]</div>
             <div class="header-actions">
-                <span class="connection-state"><i></i> Hệ thống hoạt động</span>
+                <span class="connection-state" id="signalrStatus"><i></i> Đang kết nối...</span>
                 <button class="icon-btn position-relative" title="Cảnh báo"><i class="bi bi-bell"></i><b id="headerAlertCount" class="alert-dot">0</b></button>
                 <div class="user-menu"><span class="avatar">@(User.Identity?.Name?.Substring(0,1).ToUpper() ?? "A")</span><div><strong>@(User.FindFirst("DisplayName")?.Value ?? User.Identity?.Name)</strong><small>@(User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "Viewer")</small></div></div>
             </div>

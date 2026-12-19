@@ -14,6 +14,7 @@ var apiBaseUrl = args.Length > 0
     ? args[0].TrimEnd('/')
     : (config["SensorApiBaseUrl"] ?? "http://localhost:5044").TrimEnd('/');
 var intervalSeconds = int.TryParse(config["PublishIntervalSeconds"], out var s) ? s : 5;
+var demoMode = args.Contains("--demo", StringComparer.OrdinalIgnoreCase);
 
 var sensors = new[]
 {
@@ -85,35 +86,87 @@ while (!cts.IsCancellationRequested)
 }
 
 var random = new Random();
+var paused = false;
+var forceSpike = false;
+var forceNormal = false;
+var cycle = 0;
+
+if (!Console.IsInputRedirected)
+{
+    Console.WriteLine("Controls: [P]ause/Resume | [A]lert spike | [N]ormal | [Q]uit");
+    _ = Task.Run(() =>
+    {
+        while (!cts.IsCancellationRequested)
+        {
+            if (Console.KeyAvailable)
+            {
+                var key = Console.ReadKey(intercept: true).Key;
+                if (key == ConsoleKey.P)
+                {
+                    paused = !paused;
+                    Console.WriteLine(paused ? "[SIM] Paused." : "[SIM] Resumed.");
+                }
+                else if (key == ConsoleKey.A)
+                {
+                    forceSpike = true;
+                    forceNormal = false;
+                    Console.WriteLine("[SIM] Next cycle will trigger threshold-exceeding spike.");
+                }
+                else if (key == ConsoleKey.N)
+                {
+                    forceNormal = true;
+                    forceSpike = false;
+                    Console.WriteLine("[SIM] Forced normal readings.");
+                }
+                else if (key == ConsoleKey.Q)
+                {
+                    cts.Cancel();
+                    break;
+                }
+            }
+            Thread.Sleep(150);
+        }
+    });
+}
+
 while (!cts.IsCancellationRequested)
 {
-    foreach (var sensor in sensors)
+    if (!paused)
     {
-        var value = Math.Round(sensor.Baseline + (random.NextDouble() - 0.5) * sensor.Spread, 1);
+        cycle++;
+        var cycleSpike = forceSpike || (demoMode && cycle % 6 == 3);
+        var cycleNormal = forceNormal || (demoMode && cycle % 6 != 3);
+        forceSpike = false;
 
-        // ~10% chance to simulate a threshold-exceeding spike for demonstration
-        if (random.Next(1, 11) == 1)
-            value = Math.Round((double)sensor.MaxThreshold + random.Next(2, 8), 1);
+        foreach (var sensor in sensors)
+        {
+            var value = Math.Round(sensor.Baseline + (random.NextDouble() - 0.5) * sensor.Spread, 1);
 
-        var payload = new
-        {
-            value = (decimal)value,
-            measuredAt = DateTime.UtcNow
-        };
+            if (cycleSpike && sensor.SensorType == "Temperature")
+                value = Math.Round((double)sensor.MaxThreshold + random.Next(3, 8), 1);
+            else if (!cycleNormal && random.Next(1, 11) == 1)
+                value = Math.Round((double)sensor.MaxThreshold + random.Next(2, 8), 1);
 
-        try
-        {
-            var resp = await http.PostAsJsonAsync($"/sensors/{sensor.SensorCode}/readings", payload, cts.Token);
-            var flag = (decimal)value > sensor.MaxThreshold || (decimal)value < sensor.MinThreshold ? " [OVER THRESHOLD]" : "";
-            Console.WriteLine($"{DateTime.Now:HH:mm:ss} POST /sensors/{sensor.SensorCode}/readings -> {(int)resp.StatusCode} ({value} {sensor.Unit}){flag}");
-        }
-        catch (OperationCanceledException)
-        {
-            break;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Send failed for {sensor.SensorCode}: {ex.Message}");
+            var payload = new
+            {
+                value = (decimal)value,
+                measuredAt = DateTime.UtcNow
+            };
+
+            try
+            {
+                var resp = await http.PostAsJsonAsync($"/sensors/{sensor.SensorCode}/readings", payload, cts.Token);
+                var flag = (decimal)value > sensor.MaxThreshold || (decimal)value < sensor.MinThreshold ? " [OVER THRESHOLD]" : "";
+                Console.WriteLine($"{DateTime.Now:HH:mm:ss} POST /sensors/{sensor.SensorCode}/readings -> {(int)resp.StatusCode} ({value} {sensor.Unit}){flag}");
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Send failed for {sensor.SensorCode}: {ex.Message}");
+            }
         }
     }
 

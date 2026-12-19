@@ -10,19 +10,49 @@ document.querySelectorAll(".iot-sidebar a.nav-link").forEach(a => {
 });
 
 let signalRConnection = null;
+const seenEventKeys = new Set();
+function trackEvent(key) {
+  if (!key) return true;
+  if (seenEventKeys.has(key)) return false;
+  seenEventKeys.add(key);
+  if (seenEventKeys.size > 500) {
+    const first = seenEventKeys.values().next().value;
+    seenEventKeys.delete(first);
+  }
+  return true;
+}
+
+function setConnectionIndicator(state, text) {
+  const el = $("#signalrStatus");
+  if (!el) return;
+  el.classList.remove("is-online", "is-reconnecting", "is-offline");
+  el.classList.add(state);
+  el.innerHTML = `<i></i> ${text}`;
+}
+
 async function startRealtime() {
   if (!window.signalR) return;
-  signalRConnection = new signalR.HubConnectionBuilder().withUrl("/sensorHub").withAutomaticReconnect().build();
+  signalRConnection = new signalR.HubConnectionBuilder()
+    .withUrl("/sensorHub")
+    .withAutomaticReconnect([0, 2000, 5000, 10000])
+    .build();
+
+  signalRConnection.onreconnecting(() => setConnectionIndicator("is-reconnecting", "Đang kết nối lại..."));
+  signalRConnection.onreconnected(() => setConnectionIndicator("is-online", "Kết nối trực tiếp"));
+  signalRConnection.onclose(() => setConnectionIndicator("is-offline", "Mất kết nối SignalR"));
+
   signalRConnection.on("ReceiveSensorData", payload => {
     updateDashboardCharts(payload);
   });
   signalRConnection.on("ReceiveMeasurement", payload => {
+    if (!trackEvent(`m:${payload.sensorCode}:${payload.measuredAt}`)) return;
     const deviceKey = payload.deviceCode || payload.sensorCode;
     updateDashboardCharts({
       deviceId: deviceKey,
       recordedAt: payload.measuredAt,
       temperature: payload.sensorType === "Temperature" ? payload.value : undefined,
-      humidity: payload.sensorType === "Humidity" ? payload.value : undefined
+      humidity: payload.sensorType === "Humidity" ? payload.value : undefined,
+      co2: payload.sensorType === "CO2" ? payload.value : undefined
     });
     const row = document.querySelector(`#liveSensorsTable tr[data-sensor-code="${payload.sensorCode}"]`);
     if (row) {
@@ -35,6 +65,7 @@ async function startRealtime() {
     }
   });
   signalRConnection.on("ReceiveAlert", payload => {
+    if (!trackEvent(`a:${payload.id}:${payload.severity}`)) return;
     showToast("Cảnh báo mới", payload.message);
     const alertCount = $("#overviewAlertCount");
     if (alertCount) alertCount.textContent = (parseInt(alertCount.textContent || "0", 10) + 1);
@@ -49,7 +80,13 @@ async function startRealtime() {
   signalRConnection.on("DeviceStatusChanged", payload => {
     if (payload.status === "Offline") showToast("Thiết bị Offline", payload.deviceId);
   });
-  try { await signalRConnection.start(); } catch (e) { console.warn("SignalR unavailable", e); }
+  try {
+    await signalRConnection.start();
+    setConnectionIndicator("is-online", "Kết nối trực tiếp");
+  } catch (e) {
+    setConnectionIndicator("is-offline", "SignalR chưa sẵn sàng");
+    console.warn("SignalR unavailable", e);
+  }
 }
 
 function showToast(title, message) {
@@ -99,7 +136,7 @@ function updateDashboardCharts(payload) {
     if (!chart) return;
   });
   const temp = window.tempChart, humidity = window.humidityChart;
-  if (temp && payload.temperature !== undefined) {
+  if (temp && payload.temperature !== undefined && payload.temperature !== null) {
     const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
     if (!temp.data.labels.includes(time)) temp.data.labels.push(time);
     chartDataset(temp, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "temperature").data.push(payload.temperature);
@@ -107,7 +144,7 @@ function updateDashboardCharts(payload) {
     temp.data.datasets.forEach(d => d.data = d.data.slice(-30));
     temp.update("none");
   }
-  if (humidity && payload.humidity !== undefined) {
+  if (humidity && payload.humidity !== undefined && payload.humidity !== null) {
     const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
     if (!humidity.data.labels.includes(time)) humidity.data.labels.push(time);
     chartDataset(humidity, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "humidity").data.push(payload.humidity);
@@ -121,9 +158,9 @@ function updateDashboardCharts(payload) {
     if (selected && selected !== payload.deviceId) return;
     const time = new Date(payload.recordedAt).toLocaleTimeString("vi-VN", {hour:"2-digit",minute:"2-digit",second:"2-digit"});
     if (!liveTemp.data.labels.includes(time)) liveTemp.data.labels.push(time);
-    if (payload.temperature !== undefined)
+    if (payload.temperature !== undefined && payload.temperature !== null)
       chartDataset(liveTemp, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "temperature").data.push(payload.temperature);
-    if (payload.humidity !== undefined)
+    if (payload.humidity !== undefined && payload.humidity !== null)
       chartDataset(liveHumidity, payload.deviceId, payload.deviceId, colors[chartDeviceIndex(payload.deviceId)], "humidity").data.push(payload.humidity);
     liveTemp.data.labels = liveTemp.data.labels.slice(-60);
     liveHumidity.data.labels = liveTemp.data.labels;
