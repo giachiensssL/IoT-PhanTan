@@ -34,9 +34,17 @@ public class DashboardController : Controller
             .OrderByDescending(x => x.TriggeredAt)
             .Take(5)
             .ToListAsync();
-        ViewBag.Unresolved = await _db.Alerts.CountAsync(x => x.Status == "Open");
+        ViewBag.Unresolved = await _db.Alerts.CountAsync(x => x.Status != "Resolved");
+        ViewBag.WarningCount = sensors.Count(x => x.AlertStatus == "Warning");
+        ViewBag.CriticalCount = sensors.Count(x => x.AlertStatus == "Critical");
+        ViewBag.TotalReadings = await _db.SensorMeasurements.CountAsync();
         return View();
     }
+
+    public async Task<IActionResult> Sensors()
+        => View(await _db.Sensors.AsNoTracking().Include(x => x.Device).OrderBy(x => x.Id).ToListAsync());
+
+    public IActionResult Analytics() => View();
 
     public async Task<IActionResult> Devices() => View(await _db.Devices.AsNoTracking().OrderBy(x => x.DeviceCode).ToListAsync());
     public async Task<IActionResult> Monitor(string? deviceId)

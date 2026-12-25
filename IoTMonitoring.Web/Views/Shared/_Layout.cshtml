@@ -16,10 +16,12 @@
         <div class="brand"><i class="bi bi-cpu"></i><span>IoT Monitor</span></div>
         <nav>
             <a class="nav-link" href="/Dashboard/Index"><i class="bi bi-grid"></i><span>Tổng quan</span></a>
-            <a class="nav-link" href="/Dashboard/Devices"><i class="bi bi-router"></i><span>Quản lý thiết bị</span></a>
-            <a class="nav-link" href="/Dashboard/Monitor"><i class="bi bi-speedometer2"></i><span>Giám sát cảm biến</span></a>
-            <a class="nav-link" href="/Dashboard/History"><i class="bi bi-clock-history"></i><span>Lịch sử dữ liệu</span></a>
+            <a class="nav-link" href="/Dashboard/Sensors"><i class="bi bi-thermometer-half"></i><span>Cảm biến</span></a>
+            <a class="nav-link" href="/Dashboard/Monitor"><i class="bi bi-speedometer2"></i><span>Giám sát trực tiếp</span></a>
+            <a class="nav-link" href="/Dashboard/Analytics"><i class="bi bi-bar-chart-line"></i><span>Phân tích dữ liệu</span></a>
             <a class="nav-link" href="/Dashboard/Alerts"><i class="bi bi-bell"></i><span>Cảnh báo</span><b id="sidebarAlertCount">0</b></a>
+            <a class="nav-link" href="/Dashboard/History"><i class="bi bi-clock-history"></i><span>Lịch sử dữ liệu</span></a>
+            <a class="nav-link" href="/Dashboard/Devices"><i class="bi bi-router"></i><span>Quản lý thiết bị</span></a>
             <a class="nav-link" href="/Dashboard/Settings"><i class="bi bi-gear"></i><span>Cấu hình hệ thống</span></a>
         </nav>
         <form asp-controller="Account" asp-action="Logout" method="post" class="logout-form">

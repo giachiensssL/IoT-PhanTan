@@ -1,0 +1,89 @@
+@{
+    ViewData["Title"] = "Phân tích dữ liệu";
+}
+<div class="page-title">
+    <div>
+        <h1>Phân tích dữ liệu cảm biến</h1>
+        <p>Thống kê trung bình, nhỏ nhất, lớn nhất và số lần cảnh báo từ SQL Server</p>
+    </div>
+    <button class="btn btn-primary" onclick="loadAnalytics()"><i class="bi bi-arrow-clockwise"></i> Làm mới</button>
+</div>
+
+<div class="stats-grid" style="grid-template-columns:repeat(3,1fr)">
+    <div class="stat-card"><span>Tổng bản ghi đo</span><h3 id="anTotalReadings">0</h3><small>Từ SensorMeasurements</small></div>
+    <div class="stat-card"><span>Tổng lượt vượt ngưỡng</span><h3 id="anTotalAlerts">0</h3><small>Ghi nhận cảnh báo</small></div>
+    <div class="stat-card"><span>Số cảm biến có dữ liệu</span><h3 id="anSensorCount">0</h3><small>Đang thống kê</small></div>
+</div>
+
+<div class="panel">
+    <div class="panel-head"><h2>So sánh giá trị Trung bình / Min / Max theo cảm biến</h2></div>
+    <div class="panel-body"><div class="chart-box"><canvas id="analyticsChart"></canvas></div></div>
+</div>
+
+<div class="panel">
+    <div class="panel-head"><h2>Chi tiết thống kê từng cảm biến</h2></div>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Mã cảm biến</th>
+                    <th>Tên</th>
+                    <th>Loại</th>
+                    <th>Số mẫu</th>
+                    <th>Trung bình</th>
+                    <th>Min</th>
+                    <th>Max</th>
+                    <th>Cảnh báo</th>
+                    <th>Cập nhật cuối</th>
+                </tr>
+            </thead>
+            <tbody id="analyticsBody"></tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+let analyticsChart = null;
+async function loadAnalytics() {
+    const res = await fetch('/sensors/analytics');
+    if (!res.ok) return;
+    const data = await res.json();
+    const sensors = data.sensors || [];
+    document.getElementById('anTotalReadings').textContent = data.totalReadings ?? 0;
+    document.getElementById('anTotalAlerts').textContent = data.totalAlerts ?? 0;
+    document.getElementById('anSensorCount').textContent = sensors.length;
+
+    document.getElementById('analyticsBody').innerHTML = sensors.map(s => `
+        <tr>
+            <td><strong>${s.sensorCode}</strong></td>
+            <td>${s.sensorName}</td>
+            <td>${s.sensorType} (${s.unit || ''})</td>
+            <td>${s.count}</td>
+            <td>${Number(s.average).toFixed(2)} ${s.unit || ''}</td>
+            <td>${Number(s.min).toFixed(2)} ${s.unit || ''}</td>
+            <td>${Number(s.max).toFixed(2)} ${s.unit || ''}</td>
+            <td><span class="badge-status ${s.alertCount > 0 ? 'badge-abnormal' : 'badge-online'}">${s.alertCount}</span></td>
+            <td>${new Date(s.latestAt).toLocaleString('vi-VN')}</td>
+        </tr>`).join('');
+
+    if (window.Chart) {
+        const ctx = document.getElementById('analyticsChart');
+        if (analyticsChart) analyticsChart.destroy();
+        analyticsChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: sensors.map(s => s.sensorCode),
+                datasets: [
+                    { label: 'Min', data: sensors.map(s => s.min), backgroundColor: '#94A3B8' },
+                    { label: 'Trung bình', data: sensors.map(s => s.average), backgroundColor: '#2563EB' },
+                    { label: 'Max', data: sensors.map(s => s.max), backgroundColor: '#DC2626' }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+    }
+}
+document.addEventListener('DOMContentLoaded', loadAnalytics);
+</script>
+}

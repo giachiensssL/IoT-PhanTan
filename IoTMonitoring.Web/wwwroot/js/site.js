@@ -203,37 +203,36 @@ async function loadDevicesFilter() {
   } catch {}
 }
 
+let historyPage = 1;
+function changeHistoryPage(delta) {
+  historyPage = Math.max(1, historyPage + delta);
+  loadHistory();
+}
+
 async function loadHistory() {
   const sensorCode = $("#historyDevice")?.value || "";
   const from = $("#historyFrom")?.value;
   const to = $("#historyTo")?.value;
-  const params = new URLSearchParams({ pageSize: "100" });
+  const params = new URLSearchParams({ page: String(historyPage), pageSize: "50" });
+  if (sensorCode) params.set("sensorCode", sensorCode);
   if (from) params.set("from", new Date(from).toISOString());
   if (to) params.set("to", new Date(to).toISOString());
 
   let items = [];
-  if (sensorCode) {
-    const res = await fetch(`/sensors/${encodeURIComponent(sensorCode)}/readings?${params}`);
-    if (res.ok) {
-      const data = await res.json();
-      items = data.items || [];
-    }
-  } else {
-    const sensors = window.registeredSensors || await (await fetch("/sensors")).json();
-    const responses = await Promise.all(sensors.map(s => fetch(`/sensors/${encodeURIComponent(s.sensorCode)}/readings?${params}`)));
-    for (const res of responses) {
-      if (res.ok) {
-        const data = await res.json();
-        items.push(...(data.items || []));
-      }
-    }
-    items.sort((a, b) => new Date(b.measuredAt) - new Date(a.measuredAt));
-    items = items.slice(0, 100);
+  let total = 0;
+  const res = await fetch(`/sensors/readings?${params}`);
+  if (res.ok) {
+    const data = await res.json();
+    items = data.items || [];
+    total = data.total || 0;
   }
+
+  const pageInfo = $("#historyPageInfo");
+  if (pageInfo) pageInfo.textContent = `Trang ${historyPage} (${total} bản ghi)`;
 
   const body = $("#historyBody");
   if (!body) return;
-  body.innerHTML = items.map((r, i) => `<tr><td>${i + 1}</td><td><strong>${r.sensorCode}</strong><div class="text-secondary">${r.sensorName}</div></td><td>${r.value} ${r.unit || ""}</td><td>${r.minThreshold ?? "-"} ~ ${r.maxThreshold ?? "-"} ${r.unit || ""}</td><td>${new Date(r.measuredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${r.isAlert ? "badge-abnormal" : "badge-online"}">${r.alertStatus}</span></td></tr>`).join("");
+  body.innerHTML = items.map((r, i) => `<tr><td>${(historyPage - 1) * 50 + i + 1}</td><td><strong>${r.sensorCode}</strong><div class="text-secondary">${r.sensorName}</div></td><td>${r.value} ${r.unit || ""}</td><td>${r.minThreshold ?? "-"} ~ ${r.maxThreshold ?? "-"} ${r.unit || ""}</td><td>${new Date(r.measuredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${r.isAlert ? "badge-abnormal" : "badge-online"}">${r.alertStatus}</span></td></tr>`).join("");
   window.historyCsv = items;
 }
 
@@ -266,9 +265,17 @@ async function loadAlerts() {
 function renderAlerts(items) {
   const search = ($("#alertSearch")?.value || "").toLowerCase();
   const status = $("#alertStatusFilter")?.value || "";
+  const severity = $("#alertSeverityFilter")?.value || "";
   const body = $("#alertsBody");
   if (!body) return;
-  body.innerHTML = items.filter(x=>(!status||x.status===status)&&(!search||JSON.stringify(x).toLowerCase().includes(search))).map(a=>`<tr><td>AL-${String(a.id).padStart(4,"0")}</td><td>${a.sensor?.sensorCode||a.device?.deviceCode||""}</td><td>${a.alertType}</td><td>${a.actualValue} / ${a.thresholdValue}</td><td>${new Date(a.triggeredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${a.severity==="Critical"?"badge-abnormal":"badge-offline"}">${a.severity}</span></td><td>${a.status}</td><td>${a.status==="Open"?`<button class="btn btn-sm btn-outline-secondary" onclick="resolveAlert(${a.id})">Xử lý</button>`:"<i class='bi bi-check2-circle text-success'></i>"}</td></tr>`).join("");
+  body.innerHTML = items
+    .filter(x => (!status || x.status === status) && (!severity || x.severity === severity) && (!search || JSON.stringify(x).toLowerCase().includes(search)))
+    .map(a => `<tr><td>AL-${String(a.id).padStart(4,"0")}</td><td>${a.sensor?.sensorCode||a.device?.deviceCode||""}</td><td>${a.alertType}</td><td>${a.actualValue} / ${a.thresholdValue}</td><td>${new Date(a.triggeredAt).toLocaleString("vi-VN")}</td><td><span class="badge-status ${a.severity==="Critical"?"badge-abnormal":"badge-offline"}">${a.severity}</span></td><td>${a.status}</td><td class="d-flex gap-1">${a.status==="Open"?`<button class="btn btn-sm btn-outline-primary" onclick="acknowledgeAlert(${a.id})">Xác nhận</button>`:""}${a.status!=="Resolved"?`<button class="btn btn-sm btn-outline-secondary" onclick="resolveAlert(${a.id})">Xử lý</button>`:"<i class='bi bi-check2-circle text-success'></i>"}</td></tr>`).join("");
+}
+async function acknowledgeAlert(id) {
+  const res = await fetch(`/api/alerts/${id}/acknowledge`, { method:"PUT" });
+  if (res.ok) loadAlerts();
+  else alert("Chỉ tài khoản Admin mới được xác nhận cảnh báo.");
 }
 async function resolveAlert(id) {
   const note = prompt("Ghi chú xử lý:");
