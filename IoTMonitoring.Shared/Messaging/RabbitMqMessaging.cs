@@ -71,7 +71,84 @@ public static class RabbitMqHelper
         };
     }
 
+    public static void DeclareTopology(IConnection connection, ref IModel channel)
+    {
+        DeclareTopologyCore(channel);
+
+        var readingsArgs = new Dictionary<string, object>
+        {
+            ["x-dead-letter-exchange"] = RabbitMqConstants.DeadLetterExchange,
+            ["x-dead-letter-routing-key"] = RabbitMqConstants.ReadingsQueue
+        };
+
+        DeclareQueueWithDlxFallback(connection, ref channel, RabbitMqConstants.ReadingsQueue, readingsArgs);
+    }
+
+    public static void DeclareQueueWithDlxFallback(
+        IConnection connection,
+        ref IModel channel,
+        string queueName,
+        IDictionary<string, object> dlxArgs)
+    {
+        try
+        {
+            channel.QueueDeclare(
+                queue: queueName,
+                durable: true,
+                exclusive: false,
+                autoDelete: false,
+                arguments: dlxArgs);
+        }
+        catch (RabbitMQ.Client.Exceptions.OperationInterruptedException ex) when (ex.ShutdownReason?.ReplyCode == 406)
+        {
+            channel.Dispose();
+            channel = connection.CreateModel();
+            try
+            {
+                channel.QueueDelete(queueName, ifUnused: false, ifEmpty: true);
+                channel.QueueDeclare(
+                    queue: queueName,
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    arguments: dlxArgs);
+            }
+            catch
+            {
+                if (channel.IsClosed)
+                {
+                    channel.Dispose();
+                    channel = connection.CreateModel();
+                }
+                channel.QueueDeclare(
+                    queue: queueName,
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    arguments: null);
+            }
+        }
+    }
+
     public static void DeclareTopology(IModel channel)
+    {
+        DeclareTopologyCore(channel);
+
+        var readingsArgs = new Dictionary<string, object>
+        {
+            ["x-dead-letter-exchange"] = RabbitMqConstants.DeadLetterExchange,
+            ["x-dead-letter-routing-key"] = RabbitMqConstants.ReadingsQueue
+        };
+
+        channel.QueueDeclare(
+            queue: RabbitMqConstants.ReadingsQueue,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: readingsArgs);
+    }
+
+    private static void DeclareTopologyCore(IModel channel)
     {
         channel.ExchangeDeclare(
             exchange: RabbitMqConstants.DeadLetterExchange,
@@ -101,19 +178,6 @@ public static class RabbitMqHelper
             queue: RabbitMqConstants.NotificationDlq,
             exchange: RabbitMqConstants.DeadLetterExchange,
             routingKey: "iot.notification.service");
-
-        var readingsArgs = new Dictionary<string, object>
-        {
-            ["x-dead-letter-exchange"] = RabbitMqConstants.DeadLetterExchange,
-            ["x-dead-letter-routing-key"] = RabbitMqConstants.ReadingsQueue
-        };
-
-        channel.QueueDeclare(
-            queue: RabbitMqConstants.ReadingsQueue,
-            durable: true,
-            exclusive: false,
-            autoDelete: false,
-            arguments: readingsArgs);
 
         channel.ExchangeDeclare(
             exchange: RabbitMqConstants.EventsExchange,

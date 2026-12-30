@@ -76,8 +76,8 @@ public sealed class RabbitMqReadingPublisher : IRabbitMqReadingPublisher, IDispo
         var factory = RabbitMqHelper.CreateConnectionFactory(_configuration);
         _connection = factory.CreateConnection();
         _channel = _connection.CreateModel();
+        RabbitMqHelper.DeclareTopology(_connection, ref _channel);
         _channel.ConfirmSelect();
-        RabbitMqHelper.DeclareTopology(_channel);
         _logger.LogInformation("RabbitMQ publisher connected to {Host}:{Port} with Publisher Confirms", factory.HostName, factory.Port);
     }
 

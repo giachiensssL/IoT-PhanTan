@@ -23,12 +23,13 @@ public class AccountController : Controller
 
     [HttpPost, AllowAnonymous]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Login(string username, string password, string? returnUrl)
+    public async Task<IActionResult> Login(string username, string password, string? returnUrl, bool rememberMe = false)
     {
         var user = await _db.Users.FirstOrDefaultAsync(x => x.Username == username && x.IsActive);
         if (user is null || !PasswordService.Verify(password, user.PasswordHash))
         {
             ViewBag.Error = "Sai tên đăng nhập hoặc mật khẩu.";
+            ViewBag.ReturnUrl = returnUrl;
             return View();
         }
         var claims = new[]
@@ -37,9 +38,15 @@ public class AccountController : Controller
             new Claim(ClaimTypes.Role, user.Role),
             new Claim("DisplayName", user.DisplayName)
         };
+        var props = new AuthenticationProperties
+        {
+            IsPersistent = rememberMe,
+            ExpiresUtc = rememberMe ? DateTimeOffset.UtcNow.AddDays(14) : DateTimeOffset.UtcNow.AddHours(8)
+        };
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
-            new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)));
-        return LocalRedirect(returnUrl ?? "/");
+            new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)),
+            props);
+        return LocalRedirect(string.IsNullOrWhiteSpace(returnUrl) ? "/" : returnUrl);
     }
 
     [HttpPost]

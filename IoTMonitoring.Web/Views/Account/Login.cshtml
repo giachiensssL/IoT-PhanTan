@@ -1,4 +1,246 @@
 @{ Layout = null; }
 <!DOCTYPE html>
-<html lang="vi"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Đăng nhập - IoT Monitor</title><link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css"/><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css"/><link rel="stylesheet" href="~/css/site.css"/></head>
-<body class="login-page"><form class="login-card" method="post">@Html.AntiForgeryToken()<div class="brand-mark"><i class="bi bi-cpu"></i></div><h1>IoT SMART ENVIRONMENT</h1><p class="text-secondary mb-4">Đăng nhập hệ thống giám sát</p>@if(ViewBag.Error != null){<div class="alert alert-danger py-2">@ViewBag.Error</div>}<input type="hidden" name="returnUrl" value="@ViewBag.ReturnUrl"/><div class="mb-3"><label class="form-label">Tên đăng nhập</label><input class="form-control" name="username" autocomplete="username" required/></div><div class="mb-4"><label class="form-label">Mật khẩu</label><input type="password" class="form-control" name="password" autocomplete="current-password" required/></div><button class="btn btn-primary w-100" type="submit">Đăng nhập</button></form></body></html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Đăng nhập - IoT Monitoring System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="ref-login-body">
+    <div class="ref-login-wrapper">
+        <!-- LEFT PANEL: Deep Navy IoT Visual & Branding -->
+        <aside class="ref-login-left">
+            <div class="ref-left-glow"></div>
+
+            <!-- Brand Header -->
+            <div class="ref-brand-block">
+                <div class="ref-brand-row">
+                    <svg class="ref-iot-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <path d="M16 20C24.8 11.2 39.2 11.2 48 20" stroke="#7DD3FC" stroke-width="3" stroke-linecap="round"/>
+                        <path d="M22 25C27.5 19.5 36.5 19.5 42 25" stroke="#BAE6FD" stroke-width="3" stroke-linecap="round"/>
+                        <rect x="20" y="29" width="24" height="22" rx="4" stroke="#FFFFFF" stroke-width="2.8"/>
+                        <rect x="27" y="36" width="10" height="8" rx="1.5" stroke="#7DD3FC" stroke-width="2.2"/>
+                        <path d="M26 29V24M38 29V24M26 51V56M38 51V56M20 36H15M20 44H15M44 36H49M44 44H49" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+                    </svg>
+                    <div class="ref-brand-name">
+                        <span>IoT Monitoring</span>
+                        <span>System</span>
+                    </div>
+                </div>
+                <p class="ref-brand-tagline">
+                    Giám sát thông minh<br />
+                    Kết nối tương lai
+                </p>
+            </div>
+
+            <!-- Connected IoT Smart City & Sensor Nodes Illustration -->
+            <div class="ref-network-stage" aria-hidden="true">
+                <svg class="ref-network-svg" viewBox="0 0 560 440" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="skylineGrad" x1="0" y1="180" x2="0" y2="440" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#1E3A8A" stop-opacity="0.55"/>
+                            <stop offset="100%" stop-color="#06122B" stop-opacity="0.95"/>
+                        </linearGradient>
+                        <radialGradient id="nodeGlow" cx="50%" cy="50%" r="50%">
+                            <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.45"/>
+                            <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+                        </radialGradient>
+                    </defs>
+
+                    <!-- City Skyline Silhouette -->
+                    <path d="M0 440V320H32V270H68V310H98V235H136V295H168V210H208V285H238V245H276V175H314V250H348V125H376V230H408V195H448V260H484V215H524V285H560V440H0Z" fill="url(#skylineGrad)"/>
+                    <!-- Subtle lighted windows / river reflections -->
+                    <path d="M18 370C120 352 240 358 355 378C430 392 505 384 560 368V440H0V370H18Z" fill="#071633" opacity="0.85"/>
+                    <path d="M120 390C210 380 310 385 430 402" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="2" stroke-linecap="round"/>
+                    <path d="M70 408C190 398 330 406 490 420" stroke="#F59E0B" stroke-opacity="0.28" stroke-width="2" stroke-linecap="round"/>
+
+                    <!-- Curved Network Arcs -->
+                    <path d="M88 215C140 115 265 92 340 140" stroke="#7DD3FC" stroke-opacity="0.45" stroke-width="1.5"/>
+                    <path d="M170 155C235 125 350 150 430 220" stroke="#7DD3FC" stroke-opacity="0.45" stroke-width="1.5"/>
+                    <path d="M88 215C165 255 240 265 340 250" stroke="#38BDF8" stroke-opacity="0.4" stroke-width="1.5"/>
+                    <path d="M170 155L265 225L340 140M265 225L350 280L430 220M170 155L175 295L350 280" stroke="#7DD3FC" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="4 4"/>
+
+                    <!-- Glowing Sensor Nodes -->
+                    <!-- Node 1: Thermometer -->
+                    <circle cx="170" cy="155" r="34" fill="url(#nodeGlow)"/>
+                    <circle cx="170" cy="155" r="22" fill="#0E2954" fill-opacity="0.82" stroke="#7DD3FC" stroke-width="1.6"/>
+                    <path d="M170 145V157M167 147C167 145.3 168.3 144 170 144C171.7 144 173 145.3 173 147V155.3C174.2 156.2 175 157.6 175 159.2C175 162 172.8 164.2 170 164.2C167.2 164.2 165 162 165 159.2C165 157.6 165.8 156.2 167 155.3V147Z" stroke="#E0F2FE" stroke-width="1.8" stroke-linecap="round"/>
+
+                    <!-- Node 2: Top Camera / Node -->
+                    <circle cx="340" cy="140" r="34" fill="url(#nodeGlow)"/>
+                    <circle cx="340" cy="140" r="22" fill="#0E2954" fill-opacity="0.82" stroke="#7DD3FC" stroke-width="1.6"/>
+                    <path d="M331 136H344L349 141L344 145H331V136Z" stroke="#E0F2FE" stroke-width="1.7" stroke-linejoin="round"/>
+                    <circle cx="337" cy="140.5" r="2" fill="#7DD3FC"/>
+
+                    <!-- Node 3: Humidity / Droplet -->
+                    <circle cx="265" cy="225" r="30" fill="url(#nodeGlow)"/>
+                    <circle cx="265" cy="225" r="19" fill="#0E2954" fill-opacity="0.82" stroke="#7DD3FC" stroke-width="1.5"/>
+                    <path d="M265 215C265 215 258 223.2 258 227.5C258 231.4 261.1 234.5 265 234.5C268.9 234.5 272 231.4 272 227.5C272 223.2 265 215 265 215Z" stroke="#E0F2FE" stroke-width="1.8"/>
+
+                    <!-- Node 4: Left Power / Sensor -->
+                    <circle cx="88" cy="215" r="32" fill="url(#nodeGlow)"/>
+                    <circle cx="88" cy="215" r="21" fill="#0E2954" fill-opacity="0.82" stroke="#7DD3FC" stroke-width="1.5"/>
+                    <path d="M88 205V213M83 208.5C80.6 210.2 79 213 79 216.2C79 221.2 83 225.2 88 225.2C93 225.2 97 221.2 97 216.2C97 213 95.4 210.2 93 208.5" stroke="#E0F2FE" stroke-width="1.8" stroke-linecap="round"/>
+
+                    <!-- Node 5: Right Monitoring -->
+                    <circle cx="430" cy="220" r="34" fill="url(#nodeGlow)"/>
+                    <circle cx="430" cy="220" r="22" fill="#0E2954" fill-opacity="0.82" stroke="#7DD3FC" stroke-width="1.6"/>
+                    <path d="M420 222L426 216L431 221L439 213" stroke="#E0F2FE" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="439" cy="213" r="2.2" fill="#38BDF8"/>
+
+                    <!-- Node 6: Security Shield -->
+                    <circle cx="175" cy="295" r="28" fill="url(#nodeGlow)"/>
+                    <circle cx="175" cy="295" r="18" fill="#0E2954" fill-opacity="0.82" stroke="#7DD3FC" stroke-width="1.5"/>
+                    <path d="M175 286L182 289V295C182 299.2 179 302.5 175 304C171 302.5 168 299.2 168 295V289L175 286Z" stroke="#E0F2FE" stroke-width="1.6"/>
+
+                    <!-- Node 7: CO2 / Air -->
+                    <circle cx="350" cy="280" r="28" fill="url(#nodeGlow)"/>
+                    <circle cx="350" cy="280" r="18" fill="#0E2954" fill-opacity="0.82" stroke="#7DD3FC" stroke-width="1.5"/>
+                    <path d="M342 278H355C356.7 278 358 276.7 358 275C358 273.3 356.7 272 355 272M342 283H353C354.7 283 356 284.3 356 286C356 287.7 354.7 289 353 289" stroke="#E0F2FE" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+            </div>
+
+            <div class="ref-left-footer">
+                <span class="ref-secure-pill"><i class="bi bi-shield-check"></i> Secure IoT Access</span>
+            </div>
+        </aside>
+
+        <!-- RIGHT PANEL: Clean Light Tech Surface + Centered Login Card -->
+        <main class="ref-login-right">
+            <div class="ref-circuit-tr" aria-hidden="true"></div>
+            <div class="ref-circuit-bl" aria-hidden="true"></div>
+
+            <div class="ref-login-card-wrap">
+                <form class="ref-login-card" method="post" id="loginForm" novalidate>
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="returnUrl" value="@ViewBag.ReturnUrl" />
+
+                    <h1 class="ref-form-title">Đăng nhập</h1>
+                    <p class="ref-form-subtitle">Vui lòng đăng nhập để tiếp tục</p>
+
+                    @if (ViewBag.Error != null)
+                    {
+                        <div class="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 mb-3 small" role="alert">
+                            <i class="bi bi-exclamation-circle-fill"></i>
+                            <span>@ViewBag.Error</span>
+                        </div>
+                    }
+
+                    <div id="clientValidationAlert" class="alert alert-warning d-none py-2 px-3 mb-3 small" role="alert"></div>
+
+                    <div class="ref-field mb-3">
+                        <div class="ref-input-box">
+                            <i class="bi bi-envelope ref-input-icon"></i>
+                            <input id="usernameInput"
+                                   name="username"
+                                   type="text"
+                                   class="ref-input"
+                                   placeholder="Email hoặc tên đăng nhập"
+                                   autocomplete="username"
+                                   autofocus
+                                   required />
+                        </div>
+                    </div>
+
+                    <div class="ref-field mb-3">
+                        <div class="ref-input-box">
+                            <i class="bi bi-lock ref-input-icon"></i>
+                            <input id="passwordInput"
+                                   name="password"
+                                   type="password"
+                                   class="ref-input ref-input-pw"
+                                   placeholder="Mật khẩu"
+                                   autocomplete="current-password"
+                                   required />
+                            <button type="button"
+                                    class="ref-eye-btn"
+                                    onclick="togglePasswordVisibility()"
+                                    aria-label="Hiện hoặc ẩn mật khẩu">
+                                <i id="pwToggleIcon" class="bi bi-eye-slash"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="ref-options-row">
+                        <label class="ref-remember">
+                            <input type="checkbox" name="rememberMe" value="true" />
+                            <span>Ghi nhớ đăng nhập</span>
+                        </label>
+                        <a href="javascript:void(0)" class="ref-forgot-link" onclick="showInfoNotice('Vui lòng liên hệ quản trị viên hệ thống (admin) để đặt lại mật khẩu.')">Quên mật khẩu?</a>
+                    </div>
+
+                    <button type="submit" id="loginSubmitBtn" class="ref-submit-btn">
+                        <span id="submitBtnIcon"><i class="bi bi-box-arrow-in-right"></i></span>
+                        <span id="submitBtnText">Đăng nhập</span>
+                    </button>
+
+                    <div class="ref-divider"><span>Hoặc</span></div>
+
+                    <button type="button" class="ref-google-btn" onclick="showInfoNotice('Đăng nhập Google OAuth chưa được bật trong môi trường local. Vui lòng dùng tài khoản admin.')">
+                        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"/>
+                            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24Z"/>
+                            <path fill="#FBBC05" d="M5.27 14.29c-.24-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09Z"/>
+                            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"/>
+                        </svg>
+                        <span>Đăng nhập với Google</span>
+                    </button>
+
+                    <div class="ref-register-row">
+                        Chưa có tài khoản?
+                        <a href="javascript:void(0)" onclick="showInfoNotice('Tài khoản mới được cấp bởi quản trị viên trong mục Cấu hình hệ thống.')">Đăng ký ngay</a>
+                    </div>
+                </form>
+
+                <footer class="ref-login-copyright">
+                    <span><i class="bi bi-shield-lock"></i> Secure IoT Access</span>
+                    <span>© 2026 IoT Monitoring System</span>
+                </footer>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        function togglePasswordVisibility() {
+            const input = document.getElementById('passwordInput');
+            const icon = document.getElementById('pwToggleIcon');
+            if (!input || !icon) return;
+            const isHidden = input.type === 'password';
+            input.type = isHidden ? 'text' : 'password';
+            icon.className = isHidden ? 'bi bi-eye' : 'bi bi-eye-slash';
+        }
+
+        function showInfoNotice(msg) {
+            const box = document.getElementById('clientValidationAlert');
+            if (!box) return;
+            box.textContent = msg;
+            box.classList.remove('d-none');
+        }
+
+        document.getElementById('loginForm')?.addEventListener('submit', function (e) {
+            const user = document.getElementById('usernameInput').value.trim();
+            const pass = document.getElementById('passwordInput').value;
+            const box = document.getElementById('clientValidationAlert');
+            if (!user || !pass) {
+                e.preventDefault();
+                box.textContent = 'Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.';
+                box.classList.remove('d-none');
+                return;
+            }
+            box.classList.add('d-none');
+            const btn = document.getElementById('loginSubmitBtn');
+            const txt = document.getElementById('submitBtnText');
+            const ico = document.getElementById('submitBtnIcon');
+            btn.disabled = true;
+            txt.textContent = 'Đang đăng nhập...';
+            ico.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+        });
+    </script>
+</body>
+</html>

@@ -38,7 +38,7 @@ public class MonitorWorker : BackgroundService
                 connection = factory.CreateConnection();
                 channel = connection.CreateModel();
 
-                RabbitMqHelper.DeclareTopology(channel);
+                RabbitMqHelper.DeclareTopology(connection, ref channel);
                 channel.BasicQos(prefetchSize: 0, prefetchCount: 10, global: false);
 
                 var consumer = new AsyncEventingBasicConsumer(channel);

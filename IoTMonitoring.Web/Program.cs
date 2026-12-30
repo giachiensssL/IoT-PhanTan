@@ -67,6 +67,27 @@ using (var scope = app.Services.CreateScope())
     {
         try
         {
+            if (db.Database.IsSqlServer())
+            {
+                db.Database.ExecuteSqlRaw("""
+                    IF OBJECT_ID(N'[Users]', N'U') IS NOT NULL
+                    BEGIN
+                        IF OBJECT_ID(N'[__EFMigrationsHistory]', N'U') IS NULL
+                            CREATE TABLE [__EFMigrationsHistory] (
+                                [MigrationId] nvarchar(150) NOT NULL,
+                                [ProductVersion] nvarchar(32) NOT NULL,
+                                CONSTRAINT [PK___EFMigrationsHistory] PRIMARY KEY ([MigrationId])
+                            );
+                        IF COL_LENGTH(N'[SensorMeasurements]', N'MessageId') IS NULL
+                            ALTER TABLE [SensorMeasurements] ADD [MessageId] nvarchar(64) NULL;
+                        IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SensorMeasurements_MessageId' AND object_id = OBJECT_ID(N'[SensorMeasurements]'))
+                            EXEC(N'CREATE UNIQUE INDEX [IX_SensorMeasurements_MessageId] ON [SensorMeasurements] ([MessageId]) WHERE [MessageId] IS NOT NULL');
+                        IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261230021716_InitialCreate')
+                            INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+                            VALUES (N'20261230021716_InitialCreate', N'8.0.20');
+                    END
+                """);
+            }
             db.Database.Migrate();
             break;
         }
